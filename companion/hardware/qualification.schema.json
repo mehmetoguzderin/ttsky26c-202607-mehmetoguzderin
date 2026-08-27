@@ -1,0 +1,737 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "./qualification.schema.json",
+  "title": "TTSKY26c VGA/QSPI board qualification evidence",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "schema_version",
+    "project",
+    "disposition",
+    "release",
+    "qualification",
+    "hardware",
+    "firmware",
+    "assembly",
+    "artifacts",
+    "tests",
+    "timing"
+  ],
+  "properties": {
+    "$schema": {
+      "const": "./qualification.schema.json"
+    },
+    "schema_version": {
+      "const": 2
+    },
+    "project": {
+      "const": "tt_um_ttsky26c_vga_qspi"
+    },
+    "disposition": {
+      "const": "pass"
+    },
+    "release": {
+      "$ref": "#/$defs/release"
+    },
+    "qualification": {
+      "$ref": "#/$defs/qualification"
+    },
+    "hardware": {
+      "$ref": "#/$defs/hardware"
+    },
+    "firmware": {
+      "$ref": "#/$defs/firmware"
+    },
+    "assembly": {
+      "$ref": "#/$defs/assembly"
+    },
+    "artifacts": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/artifact"
+      }
+    },
+    "tests": {
+      "$ref": "#/$defs/tests"
+    },
+    "timing": {
+      "$ref": "#/$defs/timing"
+    }
+  },
+  "$defs": {
+    "nonempty": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "release": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "top",
+        "clock_hz",
+        "built_at",
+        "source_commit",
+        "source_sha256",
+        "bitstream_sha256",
+        "gds_sha256"
+      ],
+      "properties": {
+        "top": {
+          "const": "tt_um_ttsky26c_vga_qspi"
+        },
+        "clock_hz": {
+          "const": 25175000
+        },
+        "built_at": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "source_commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"
+        },
+        "source_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "bitstream_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "gds_sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "qualification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "operator",
+        "organization",
+        "started_at",
+        "completed_at"
+      ],
+      "properties": {
+        "operator": {
+          "$ref": "#/$defs/nonempty"
+        },
+        "organization": {
+          "$ref": "#/$defs/nonempty"
+        },
+        "started_at": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "completed_at": {
+          "$ref": "#/$defs/timestamp"
+        }
+      }
+    },
+    "hardwareIdentity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "manufacturer",
+        "model",
+        "revision",
+        "serial"
+      ],
+      "properties": {
+        "manufacturer": {
+          "$ref": "#/$defs/nonempty"
+        },
+        "model": {
+          "$ref": "#/$defs/nonempty"
+        },
+        "revision": {
+          "$ref": "#/$defs/nonempty"
+        },
+        "serial": {
+          "$ref": "#/$defs/nonempty"
+        }
+      }
+    },
+    "hardware": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "fpga_board",
+        "asic_board",
+        "selector",
+        "qspi_pmod",
+        "vga_pmod",
+        "gamepad_pmod"
+      ],
+      "properties": {
+        "fpga_board": {
+          "$ref": "#/$defs/hardwareIdentity"
+        },
+        "asic_board": {
+          "$ref": "#/$defs/hardwareIdentity"
+        },
+        "selector": {
+          "$ref": "#/$defs/hardwareIdentity"
+        },
+        "qspi_pmod": {
+          "$ref": "#/$defs/hardwareIdentity"
+        },
+        "vga_pmod": {
+          "$ref": "#/$defs/hardwareIdentity"
+        },
+        "gamepad_pmod": {
+          "$ref": "#/$defs/hardwareIdentity"
+        }
+      }
+    },
+    "firmwareIdentity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version",
+        "sha256"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/nonempty"
+        },
+        "version": {
+          "$ref": "#/$defs/nonempty"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "firmware": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "demoboard",
+        "selector",
+        "gamepad"
+      ],
+      "properties": {
+        "demoboard": {
+          "$ref": "#/$defs/firmwareIdentity"
+        },
+        "selector": {
+          "$ref": "#/$defs/firmwareIdentity"
+        },
+        "gamepad": {
+          "$ref": "#/$defs/firmwareIdentity"
+        }
+      }
+    },
+    "assemblyComponent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reference",
+        "manufacturer",
+        "mpn",
+        "grade",
+        "quantity",
+        "lot_code",
+        "date_code",
+        "top_marking",
+        "marking_inspection",
+        "traceability_artifact_id"
+      ],
+      "properties": {
+        "reference": {
+          "enum": [
+            "U_FLASH",
+            "U_PSRAM_A",
+            "U_PSRAM_B"
+          ]
+        },
+        "manufacturer": {
+          "$ref": "#/$defs/nonempty"
+        },
+        "mpn": {
+          "enum": [
+            "W25Q128JVSIQ",
+            "APS6404L-3SQR-SN"
+          ]
+        },
+        "grade": {
+          "enum": [
+            "exact_mpn",
+            "standard_non_x"
+          ]
+        },
+        "quantity": {
+          "const": 1
+        },
+        "lot_code": {
+          "$ref": "#/$defs/nonempty"
+        },
+        "date_code": {
+          "$ref": "#/$defs/nonempty"
+        },
+        "top_marking": {
+          "$ref": "#/$defs/nonempty"
+        },
+        "marking_inspection": {
+          "const": "pass"
+        },
+        "traceability_artifact_id": {
+          "$ref": "#/$defs/nonempty"
+        }
+      }
+    },
+    "assembly": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "assembler",
+        "work_order",
+        "assembled_at",
+        "inspected_at",
+        "inspector",
+        "components"
+      ],
+      "properties": {
+        "assembler": {
+          "$ref": "#/$defs/nonempty"
+        },
+        "work_order": {
+          "$ref": "#/$defs/nonempty"
+        },
+        "assembled_at": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "inspected_at": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "inspector": {
+          "$ref": "#/$defs/nonempty"
+        },
+        "components": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "$ref": "#/$defs/assemblyComponent"
+          }
+        }
+      }
+    },
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "path",
+        "sha256",
+        "media_type"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^[^/].*$"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "media_type": {
+          "$ref": "#/$defs/nonempty"
+        }
+      }
+    },
+    "testResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "result",
+        "executed_at",
+        "procedure",
+        "artifact_id"
+      ],
+      "properties": {
+        "result": {
+          "const": "pass"
+        },
+        "executed_at": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "procedure": {
+          "$ref": "#/$defs/nonempty"
+        },
+        "artifact_id": {
+          "$ref": "#/$defs/nonempty"
+        }
+      }
+    },
+    "targetResults": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "fpga",
+        "asic"
+      ],
+      "properties": {
+        "fpga": {
+          "$ref": "#/$defs/testResult"
+        },
+        "asic": {
+          "$ref": "#/$defs/testResult"
+        }
+      }
+    },
+    "safeResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "result",
+        "executed_at",
+        "procedure",
+        "artifact_id",
+        "reset_asserted_before_stop",
+        "reset_clock_edge_observed",
+        "reset_active_at_selection",
+        "selection_clock_edge_before_reset_release",
+        "all_chip_selects_high_before_clock_stop",
+        "sck_low_after_clock_stop",
+        "selector_disabled_before_route_change"
+      ],
+      "properties": {
+        "result": {
+          "const": "pass"
+        },
+        "executed_at": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "procedure": {
+          "$ref": "#/$defs/nonempty"
+        },
+        "artifact_id": {
+          "$ref": "#/$defs/nonempty"
+        },
+        "reset_asserted_before_stop": {
+          "const": true
+        },
+        "reset_clock_edge_observed": {
+          "const": true
+        },
+        "reset_active_at_selection": {
+          "const": true
+        },
+        "selection_clock_edge_before_reset_release": {
+          "const": true
+        },
+        "all_chip_selects_high_before_clock_stop": {
+          "const": true
+        },
+        "sck_low_after_clock_stop": {
+          "const": true
+        },
+        "selector_disabled_before_route_change": {
+          "const": true
+        }
+      }
+    },
+    "tests": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "vga",
+        "gamepad",
+        "hil",
+        "safe_clock_stop"
+      ],
+      "properties": {
+        "vga": {
+          "$ref": "#/$defs/targetResults"
+        },
+        "gamepad": {
+          "$ref": "#/$defs/targetResults"
+        },
+        "hil": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "fpga",
+            "asic",
+            "outputs_equal",
+            "comparison_artifact_id"
+          ],
+          "properties": {
+            "fpga": {
+              "$ref": "#/$defs/testResult"
+            },
+            "asic": {
+              "$ref": "#/$defs/testResult"
+            },
+            "outputs_equal": {
+              "const": true
+            },
+            "comparison_artifact_id": {
+              "$ref": "#/$defs/nonempty"
+            }
+          }
+        },
+        "safe_clock_stop": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "fpga",
+            "asic"
+          ],
+          "properties": {
+            "fpga": {
+              "$ref": "#/$defs/safeResult"
+            },
+            "asic": {
+              "$ref": "#/$defs/safeResult"
+            }
+          }
+        }
+      }
+    },
+    "instrument": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "manufacturer",
+        "model",
+        "serial",
+        "calibration_due",
+        "bandwidth_mhz",
+        "sample_rate_gsps"
+      ],
+      "properties": {
+        "manufacturer": {
+          "$ref": "#/$defs/nonempty"
+        },
+        "model": {
+          "$ref": "#/$defs/nonempty"
+        },
+        "serial": {
+          "$ref": "#/$defs/nonempty"
+        },
+        "calibration_due": {
+          "type": "string",
+          "format": "date"
+        },
+        "bandwidth_mhz": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "sample_rate_gsps": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      }
+    },
+    "probe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "channel",
+        "manufacturer",
+        "model",
+        "serial",
+        "calibration_due"
+      ],
+      "properties": {
+        "channel": {
+          "enum": [
+            "sck",
+            "miso"
+          ]
+        },
+        "manufacturer": {
+          "$ref": "#/$defs/nonempty"
+        },
+        "model": {
+          "$ref": "#/$defs/nonempty"
+        },
+        "serial": {
+          "$ref": "#/$defs/nonempty"
+        },
+        "calibration_due": {
+          "type": "string",
+          "format": "date"
+        }
+      }
+    },
+    "measurement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "target",
+        "memory",
+        "corner",
+        "supply_v",
+        "temperature_c",
+        "captured_at",
+        "launch_edge",
+        "sample_edge",
+        "sck_to_miso_valid_ns",
+        "setup_margin_ns",
+        "hold_margin_ns",
+        "probe_uncertainty_ns",
+        "artifact_id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_.-]*$"
+        },
+        "target": {
+          "enum": [
+            "fpga",
+            "asic"
+          ]
+        },
+        "memory": {
+          "enum": [
+            "flash",
+            "psram_a",
+            "psram_b"
+          ]
+        },
+        "corner": {
+          "enum": [
+            "low_voltage_hot",
+            "nominal",
+            "high_voltage_cold"
+          ]
+        },
+        "supply_v": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "temperature_c": {
+          "type": "number"
+        },
+        "captured_at": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "launch_edge": {
+          "const": "falling"
+        },
+        "sample_edge": {
+          "const": "falling"
+        },
+        "sck_to_miso_valid_ns": {
+          "type": "number",
+          "minimum": 0
+        },
+        "setup_margin_ns": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "hold_margin_ns": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "probe_uncertainty_ns": {
+          "type": "number",
+          "minimum": 0
+        },
+        "artifact_id": {
+          "$ref": "#/$defs/nonempty"
+        }
+      }
+    },
+    "integrationPath": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "target",
+        "measurement_boundary",
+        "project_sck_to_boundary_max_ns",
+        "boundary_to_project_miso_max_ns",
+        "artifact_id"
+      ],
+      "properties": {
+        "target": {
+          "enum": [
+            "fpga",
+            "asic"
+          ]
+        },
+        "measurement_boundary": {
+          "enum": [
+            "package_pins",
+            "qspi_pmod_pins"
+          ]
+        },
+        "project_sck_to_boundary_max_ns": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "boundary_to_project_miso_max_ns": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "artifact_id": {
+          "$ref": "#/$defs/nonempty"
+        }
+      }
+    },
+    "timing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scope",
+        "probes",
+        "integration_paths",
+        "measurements",
+        "worst_case_measurement_id",
+        "worst_case_adjusted_sck_to_miso_ns"
+      ],
+      "properties": {
+        "scope": {
+          "$ref": "#/$defs/instrument"
+        },
+        "probes": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "$ref": "#/$defs/probe"
+          }
+        },
+        "integration_paths": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "$ref": "#/$defs/integrationPath"
+          }
+        },
+        "measurements": {
+          "type": "array",
+          "minItems": 18,
+          "items": {
+            "$ref": "#/$defs/measurement"
+          }
+        },
+        "worst_case_measurement_id": {
+          "$ref": "#/$defs/nonempty"
+        },
+        "worst_case_adjusted_sck_to_miso_ns": {
+          "type": "number",
+          "minimum": 0,
+          "exclusiveMaximum": 60.0
+        }
+      }
+    }
+  }
+}

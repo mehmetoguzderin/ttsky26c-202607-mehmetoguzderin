@@ -1,19 +1,247 @@
 name: fpga
 
 on:
-  push:
-    # Comment out (or remove) the following line to run the FPGA workflow on every push:
-    branches: none
-  workflow_dispatch:
+  workflow_run:
+    workflows: [generate]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
 
 jobs:
   fpga:
+    if: github.event.workflow_run.head_branch == github.event.repository.default_branch
     runs-on: ubuntu-24.04
     steps:
-      - name: checkout repo
-        uses: actions/checkout@v4
-        with:
-          submodules: recursive
+      - name: Require a successful native generation run
+        run: test "${{ github.event.workflow_run.conclusion }}" = success
 
-      - name: FPGA bitstream for TT ASIC Sim (ICE40UP5K)
-        uses: TinyTapeout/tt-gds-action/fpga/ice40up5k@tt10
+      - name: Download the strict native AMD64 result
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: generated-amd64
+          path: relay
+          github-token: ${{ github.token }}
+          run-id: ${{ github.event.workflow_run.id }}
+
+      - name: Validate the native FPGA contract
+        run: |
+          test -s relay/fpga/build/tt_um_ttsky26c_vga_qspi.bin
+          test -s relay/fpga/build/tt_um_ttsky26c_vga_qspi.asc
+          test -s relay/fpga/build/tt_um_ttsky26c_vga_qspi.json
+          test -s relay/fpga/build/01-synth.log
+          test -s relay/fpga/build/02-nextpnr.log
+          test -s relay/fpga/build/wrap.v
+          test -s relay/fpga/build/fabricfox-v2.pcf
+          test -s relay/fpga/build/fpga-preflight.ys
+          test -s relay/fpga/build/fpga.ys
+          test ! -e relay/fpga/build/abc.script
+          test ! -L relay/fpga/build/abc.script
+          test -s relay/fpga/build/abc9.script
+          test -s relay/fpga/build/strict-report.json
+          test -s relay/fpga/src/generated.v
+          test -s relay/fpga/info.yaml
+          test -s relay/fpga/LICENSE
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import math
+          import re
+          from pathlib import Path
+
+          binary = Path("relay/fpga/build/tt_um_ttsky26c_vga_qspi.bin").read_bytes()
+          report = json.loads(
+              Path("relay/fpga/build/strict-report.json").read_text(encoding="utf-8")
+          )
+          if report.get("arch") != "amd64":
+              raise SystemExit(f"FPGA artifact is not native AMD64: {report.get('arch')}")
+          expected_provenance = {
+              "repo": "${{ github.server_url }}/${{ github.repository }}",
+              "commit": "${{ github.event.workflow_run.head_sha }}",
+              "workflow_url": "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id }}",
+          }
+          provenance = report.get("provenance", {})
+          if (provenance.get("repo", "").removesuffix(".git") != expected_provenance["repo"] or
+                  any(provenance.get(key) != value for key, value in expected_provenance.items() if key != "repo") or
+                  not isinstance(provenance.get("source_digest"), str) or
+                  not provenance["source_digest"].startswith("sha256:") or
+                  any(character not in "0123456789abcdef" for character in provenance["source_digest"][7:]) or
+                  len(provenance["source_digest"]) != 71):
+              raise SystemExit(f"FPGA source provenance differs: {provenance}")
+          placed = report["fpga_placed"]
+          if report.get("schema") != 1 or report.get("kind") != "build" or report.get("top") != "tt_um_ttsky26c_vga_qspi":
+              raise SystemExit("FPGA build report identity is invalid")
+          selected_metrics = report.get("selected_metrics")
+          selected_utilization = (
+              selected_metrics.get("asic_utilization_pct")
+              if isinstance(selected_metrics, dict)
+              else None
+          )
+          if (
+              type(selected_utilization) not in (int, float)
+              or not math.isfinite(selected_utilization)
+              or not 0 <= selected_utilization < 90
+          ):
+              raise SystemExit(
+                  f"selected ASIC utilization reaches the hard limit: {selected_metrics}"
+              )
+          expected = {
+              "representation": report["selected"],
+              "device": "up5k",
+              "package": "sg48",
+              "seed": 4,
+              "device_logic_cells": 5280,
+              "target_clock_mhz": 25.175,
+              "placement_clock_mhz": 27.6925,
+              "lut4_limit": 792,
+              "logic_cell_limit": 1056,
+          }
+          if any(
+              type(placed.get(key)) is not type(value) or placed.get(key) != value
+              for key, value in expected.items()
+          ):
+              raise SystemExit(f"FPGA build parameters differ: {placed}")
+          if "abc_sha256" in placed:
+              raise SystemExit("FPGA build report retains obsolete abc.script evidence")
+          lut4 = placed.get("lut4")
+          logic_cells = placed.get("logic_cells")
+          if type(lut4) is not int or lut4 < 0 or lut4 >= 792:
+              raise SystemExit(f"FPGA LUT contract failed: {placed}")
+          if type(logic_cells) is not int or logic_cells < 0 or logic_cells >= 1056:
+              raise SystemExit(f"FPGA logic-cell contract failed: {placed}")
+          if lut4 > logic_cells:
+              raise SystemExit(f"FPGA resource accounting is inconsistent: {placed}")
+          clock_mhz = placed.get("clock_mhz")
+          if (type(clock_mhz) not in (int, float) or
+                  (type(clock_mhz) is float and not math.isfinite(clock_mhz)) or
+                  clock_mhz < 27.6925):
+              raise SystemExit(f"FPGA timing contract failed: {placed}")
+          if placed.get("bitstream_bytes") != len(binary):
+              raise SystemExit("FPGA bitstream length differs from the build report")
+          if placed.get("bitstream_sha256") != hashlib.sha256(binary).hexdigest():
+              raise SystemExit("FPGA bitstream hash differs from the build report")
+          generated = Path("relay/fpga/src/generated.v").read_bytes()
+          generated_hash = hashlib.sha256(generated).hexdigest()
+          if placed.get("generated_sha256") != generated_hash or report.get("design_sha256") != generated_hash:
+              raise SystemExit("FPGA generated source hash differs from the build report")
+          hashed = {
+              "wrapper_sha256": "wrap.v",
+              "pcf_sha256": "fabricfox-v2.pcf",
+              "preflight_sha256": "fpga-preflight.ys",
+              "synthesis_script_sha256": "fpga.ys",
+              "abc9_sha256": "abc9.script",
+              "netlist_sha256": "tt_um_ttsky26c_vga_qspi.json",
+              "asc_sha256": "tt_um_ttsky26c_vga_qspi.asc",
+              "synth_log_sha256": "01-synth.log",
+              "nextpnr_log_sha256": "02-nextpnr.log",
+          }
+          for field, name in hashed.items():
+              observed = hashlib.sha256(Path("relay/fpga/build", name).read_bytes()).hexdigest()
+              if placed.get(field) != observed:
+                  raise SystemExit(f"FPGA {name} hash differs from the build report")
+          def unique_object(pairs):
+              result = {}
+              for key, value in pairs:
+                  if key in result:
+                      raise SystemExit(f"FPGA mapped JSON duplicates key {key!r}")
+                  result[key] = value
+              return result
+          def reject_constant(value):
+              raise SystemExit(f"FPGA mapped JSON contains non-finite number {value}")
+          try:
+              mapped = json.loads(
+                  Path(
+                      "relay/fpga/build/tt_um_ttsky26c_vga_qspi.json"
+                  ).read_text(encoding="utf-8"),
+                  object_pairs_hook=unique_object,
+                  parse_constant=reject_constant,
+              )
+          except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+              raise SystemExit(f"FPGA mapped JSON is malformed: {exc}") from exc
+          modules = mapped.get("modules") if isinstance(mapped, dict) else None
+          module_names = [
+              name
+              for name in ("tt_fpga_top", r"\tt_fpga_top")
+              if isinstance(modules, dict) and name in modules
+          ]
+          designated_tops = [
+              name
+              for name, definition in modules.items()
+              if isinstance(definition, dict)
+              and isinstance(definition.get("attributes"), dict)
+              and isinstance(definition["attributes"].get("top"), str)
+              and re.fullmatch(r"0*1", definition["attributes"]["top"])
+          ] if isinstance(modules, dict) else []
+          if len(module_names) != 1 or designated_tops != module_names:
+              raise SystemExit("FPGA mapped JSON lacks one exact tt_fpga_top module")
+          module = modules[module_names[0]]
+          top_attributes = module.get("attributes") if isinstance(module, dict) else None
+          if (
+              not isinstance(top_attributes, dict)
+              or "blackbox" in top_attributes
+              or "whitebox" in top_attributes
+          ):
+              raise SystemExit("FPGA tt_fpga_top is not the concrete selected top")
+          cells = module.get("cells") if isinstance(module, dict) else None
+          if not isinstance(cells, dict) or any(
+              not isinstance(cell, dict) or not isinstance(cell.get("type"), str)
+              for cell in cells.values()
+          ):
+              raise SystemExit("FPGA mapped JSON contains malformed cells")
+          allowed_cell_types = {
+              "$scopeinfo",
+              "SB_CARRY",
+              "SB_DFF",
+              "SB_DFFE",
+              "SB_DFFESR",
+              "SB_DFFESS",
+              "SB_DFFSR",
+              "SB_DFFSS",
+              "SB_IO",
+              "SB_LUT4",
+          }
+          cell_types = {cell["type"] for cell in cells.values()}
+          if not cell_types <= allowed_cell_types:
+              raise SystemExit(
+                  f"FPGA mapped JSON has unexpected cell types: "
+                  f"{sorted(cell_types - allowed_cell_types)}"
+              )
+          for cell in cells.values():
+              cell_type = cell["type"]
+              definition = modules.get(cell_type)
+              if cell_type == "$scopeinfo" and definition is None:
+                  continue
+              attributes = (
+                  definition.get("attributes")
+                  if isinstance(definition, dict)
+                  else None
+              )
+              blackbox = (
+                  attributes.get("blackbox")
+                  if isinstance(attributes, dict)
+                  else None
+              )
+              if not isinstance(blackbox, str) or not re.fullmatch(r"0*1", blackbox):
+                  raise SystemExit(
+                      "FPGA mapped JSON retains reachable non-primitive hierarchy"
+                  )
+          mapped_lut4 = sum(cell["type"] == "SB_LUT4" for cell in cells.values())
+          if mapped_lut4 != lut4 or mapped_lut4 >= 792:
+              raise SystemExit(
+                  f"independently counted FPGA LUT contract failed: {mapped_lut4}"
+              )
+          PY
+
+      - name: Publish the validated FPGA bitstream
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: fpga_bitstream
+          path: |
+            relay/fpga/build/*
+            relay/fpga/docs/*
+            relay/fpga/src/*
+            relay/fpga/info.yaml
+            relay/fpga/LICENSE
+          if-no-files-found: error
+          retention-days: 90

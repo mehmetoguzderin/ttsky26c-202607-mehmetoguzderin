@@ -1,0 +1,3 @@
+* text=auto eol=lf
+*.v text eol=lf
+src/generated.v linguist-generated=true

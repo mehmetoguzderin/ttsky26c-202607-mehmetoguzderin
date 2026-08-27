@@ -1,0 +1,12 @@
+{
+  "reviewed": "2026-08-06",
+  "sources": {
+    "TinyTapeout/tt-commander-app": "ecdcaa9",
+    "TinyTapeout/tt-support-tools": "ff75e34",
+    "TinyTapeout/tt-micropython-firmware": "747417f",
+    "TinyTapeout/tinytapeout-flasher": "4ce4e0c",
+    "psychogenic/gamepad-update": "ec95f8f",
+    "psychogenic/gamepad-pmod": "9b1408b",
+    "psychogenic/pico_ch32v003_prog": "df9b2fb429f879ec89247e714ef0fc484f3d07f3"
+  }
+}

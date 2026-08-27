@@ -1,29 +1,20 @@
-// For format details, see https://aka.ms/devcontainer.json. For config options, see the README at:
-// https://github.com/microsoft/vscode-dev-containers/tree/v0.183.0/containers/ubuntu
 {
-  "name": "Tiny Tapeout Dev Container",
-  "build": {
-    "dockerfile": "Dockerfile",
-    "context": ".."
+  "name": "Tiny Tapeout generated RTL",
+  "build": {"dockerfile": "Dockerfile", "context": "."},
+  "workspaceFolder": "/workspace",
+  "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind",
+  "remoteUser": "ubuntu",
+  "runArgs": ["--memory=8g", "--memory-swap=8g", "--pids-limit=4096"],
+  "containerEnv": {
+    "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8", "TZ": "UTC",
+    "SOURCE_DATE_EPOCH": "0", "PYTHONHASHSEED": "0", "NO_COLOR": "1"
   },
-  "runArgs": [
-    "--memory=10GB"
-  ],
-  "customizations": {
-    "vscode": {
-      "settings": {
-        "terminal.integrated.defaultProfile.linux": "bash"
-      },
-      "extensions": ["mshr-h.veriloghdl", "surfer-project.surfer"]
+  "customizations": {"vscode": {
+    "extensions": ["mshr-h.veriloghdl", "surfer-project.surfer"],
+    "settings": {
+      "[verilog]": {"editor.formatOnSave": true},
+      "verilog.linting.linter": "verilator",
+      "verilog.formatting.verilogHDL.formatter": "verible-verilog-format"
     }
-  },
-  "features": {
-    "ghcr.io/devcontainers/features/docker-in-docker:2": {
-      "moby": true,
-      "azureDnsAutoDetection": true,
-      "version": "latest",
-      "dockerDashComposeVersion": "none"
-    }
-  },
-  "postStartCommand": "/ttsetup/copy_tt_support_tools.sh"
+  }}
 }

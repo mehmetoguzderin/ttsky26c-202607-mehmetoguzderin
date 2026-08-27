@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "project": "tt_um_ttsky26c_vga_qspi",
+  "substitutions_allowed": false,
+  "components": [
+    {
+      "role": "qspi_flash",
+      "manufacturer": "Winbond Electronics",
+      "mpn": "W25Q128JVSIQ",
+      "grade": "exact_mpn",
+      "quantity": 1,
+      "references": [
+        "U_FLASH"
+      ],
+      "approved_alternates": []
+    },
+    {
+      "role": "psram",
+      "manufacturer": "AP Memory Technology",
+      "mpn": "APS6404L-3SQR-SN",
+      "grade": "standard_non_x",
+      "quantity": 2,
+      "references": [
+        "U_PSRAM_A",
+        "U_PSRAM_B"
+      ],
+      "approved_alternates": []
+    }
+  ],
+  "qualification_policy": {
+    "clock_hz": 25175000,
+    "maximum_evidence_age_days": 90,
+    "miso_return_limit_ns": 60.0,
+    "required_targets": [
+      "fpga",
+      "asic"
+    ],
+    "required_memories": [
+      "flash",
+      "psram_a",
+      "psram_b"
+    ],
+    "required_corners": [
+      "low_voltage_hot",
+      "nominal",
+      "high_voltage_cold"
+    ]
+  }
+}

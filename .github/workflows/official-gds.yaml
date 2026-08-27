@@ -1,0 +1,114 @@
+name: official-gds
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: official-gds-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gds:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Enforce hard Tiny Tapeout floorplan limits
+        run: |
+          python3 - <<'PY'
+          from tools import generate
+
+          expected = {
+              "allocation": "1x1",
+              "die_bbox_dbu": (0, 0, 161000, 111520),
+              "core_area_um2": "16493.3",
+              "placement_density_limit_pct": 90.0,
+              "utilization_limit_pct": 90.0,
+              "vsrc_points_per_net": 80,
+              "fpga_lut4_limit": 792,
+          }
+          observed = {
+              "allocation": generate.TT_TILE_ALLOCATION,
+              "die_bbox_dbu": generate.TT_DIE_BBOX_DBU,
+              "core_area_um2": str(generate.TT_CORE_AREA_UM2),
+              "placement_density_limit_pct": generate.ASIC_PLACEMENT_DENSITY_LIMIT_PCT,
+              "utilization_limit_pct": generate.ASIC_UTILIZATION_LIMIT_PCT,
+              "vsrc_points_per_net": generate.VSRC_POINTS_PER_NET,
+              "fpga_lut4_limit": generate.FPGA_LUT4_LIMIT,
+          }
+          if observed != expected:
+              raise SystemExit(f"hard floorplan/resource constants differ: {observed}")
+          generate.validate_vsrc_model()
+          PY
+
+      - name: Build GDS with the official Tiny Tapeout action
+        uses: TinyTapeout/tt-gds-action@651ea05e19e86a9c26d00307e8081ceb53d328d3 # ttsky26c
+        with:
+          pdk: sky130A
+          tools-ref: ff75e344cd8b65c744081e3719e0cb926203eb57
+          librelane-version: "3.0.5"
+
+      - name: Recompute official floorplan hard limits
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          from tools import create_release_bundle as release
+
+          pdk = json.loads(Path("tt_submission/pdk.json").read_text(encoding="utf-8"))
+          expected_pdk = {
+              "FLOW_NAME": "LibreLane",
+              "FLOW_VERSION": "3.0.5",
+              "PDK": "sky130A",
+              "PDK_SOURCE": "open_pdks",
+              "PDK_VERSION": "8afc8346a57fe1ab7934ba5a6056ea8b43078e71",
+          }
+          if pdk != expected_pdk:
+              raise SystemExit(f"official GDS PDK metadata differs: {pdk}")
+
+          observed = release._submission_floorplan_evidence(Path("."))
+          expected = {
+              "core_area_um2": 16493.3,
+              "placement_density_pct": 90.0,
+          }
+          for key, value in expected.items():
+              if observed.get(key) != value:
+                  raise SystemExit(
+                      f"official GDS hard floorplan field {key} differs: {observed}"
+                  )
+          if not 0.0 < observed["utilization_pct"] < 90.0:
+              raise SystemExit(
+                  f"official GDS utilization reaches the hard limit: {observed}"
+              )
+          PY
+
+  precheck:
+    needs: gds
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Run the official Tiny Tapeout precheck
+        uses: TinyTapeout/tt-gds-action/precheck@651ea05e19e86a9c26d00307e8081ceb53d328d3 # ttsky26c
+        with:
+          tools-ref: ff75e344cd8b65c744081e3719e0cb926203eb57
+
+  gl_test:
+    needs: gds
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Run the official Tiny Tapeout gate-level test
+        uses: TinyTapeout/tt-gds-action/gl_test@651ea05e19e86a9c26d00307e8081ceb53d328d3 # ttsky26c

@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <link rel="icon" href="data:,">
+  <title>TinyTapeout Companion</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header>
+  <div><strong>TinyTapeout Companion</strong><span id="project-badge">ttsky26c</span></div>
+  <p>One Web Serial control plane for ASIC, FPGA, Pmods, files, tests, and recovery.</p>
+</header>
+<main>
+  <section class="hero">
+    <div class="board" data-board="asic">
+      <h2>ASIC board <span id="asic-dot" class="dot"></span></h2>
+      <p id="asic-status">Disconnected</p>
+      <div class="actions"><button id="asic-connect">Connect</button><button id="asic-disconnect" class="secondary">Disconnect</button></div>
+      <pre id="asic-info">No board selected.</pre>
+    </div>
+    <div class="route">
+      <h2>Physical target</h2>
+      <p id="target-status">SAFE / disconnected</p>
+      <div class="segmented"><button data-target="none">SAFE</button><button data-target="asic">ASIC</button><button data-target="fpga">FPGA</button></div>
+      <p class="small">Active-path selection safes both boards before switching. SAFE disconnects the selector first; Project Enable explicitly releases the selected board.</p>
+      <div class="actions"><button id="selector-connect" class="secondary">Selector serial</button><button id="selector-disconnect" class="secondary">Disconnect selector</button></div>
+      <p id="selector-status" class="small">Manual selector mode</p>
+      <p id="lease-status" class="small">No pin leases</p>
+    </div>
+    <div class="board" data-board="fpga">
+      <h2>FPGA board <span id="fpga-dot" class="dot"></span></h2>
+      <p id="fpga-status">Disconnected</p>
+      <div class="actions"><button id="fpga-connect">Connect</button><button id="fpga-disconnect" class="secondary">Disconnect</button></div>
+      <pre id="fpga-info">No board selected.</pre>
+    </div>
+  </section>
+
+  <nav id="tabs" aria-label="Tools">
+    <button data-panel="control" class="active">Control</button>
+    <button data-panel="fpga">FPGA</button>
+    <button data-panel="storage">Storage</button>
+    <button data-panel="gamepad">Gamepad</button>
+    <button data-panel="backup">Backup</button>
+    <button data-panel="hil">HIL</button>
+    <button data-panel="terminal">Terminal</button>
+  </nav>
+
+  <section id="panel-control" class="panel active">
+    <div class="panel-head"><div><h1>Project control</h1><p>Commander-style project, clock, reset, and byte-wide I/O control.</p></div><button id="control-safe" class="danger">Safe selected target</button></div>
+    <div class="grid three">
+      <fieldset><legend>Project</legend>
+        <label>Project name<input id="project-name" value="tt_um_ttsky26c_vga_qspi"></label>
+        <label>Clock Hz<input id="project-clock" type="number" min="0" max="500000000" value="25175000"></label>
+        <div class="actions"><button id="project-enable">Enable</button><button id="project-list" class="secondary">List</button></div>
+      </fieldset>
+      <fieldset><legend>Clock & reset</legend>
+        <label>Clock Hz<input id="clock-hz" type="number" min="0" max="500000000" value="25175000"></label>
+        <div class="actions"><button id="clock-apply">Apply</button><button id="reset-hold" class="secondary">Hold reset</button><button id="reset-release" class="secondary">Release reset</button></div>
+        <label>Manual ticks<input id="tick-count" type="number" min="1" max="100000" value="1"></label><button id="clock-tick">Tick</button>
+        <p class="small warning">This project requires exactly 25,175,000 Hz. Enable may use 0 only to remain stopped before a transaction; manual ticks are blocked.</p>
+      </fieldset>
+      <fieldset><legend>Ports</legend>
+        <label>ui_in<input id="io-ui" value="0x00"></label><label>uio value<input id="io-uio" value="0x00"></label><label>uio output-enable<input id="io-oe" value="0x00"></label>
+        <div class="actions"><button id="io-apply">Drive & hold lease</button><button id="io-read" class="secondary">Read</button></div>
+      </fieldset>
+    </div>
+    <pre id="control-output">Select and connect a target.</pre>
+  </section>
+
+  <section id="panel-fpga" class="panel">
+    <div class="panel-head"><div><h1>FPGA bitstreams</h1><p>Uploads to <code>/bitstreams/&lt;project&gt;.bin</code>, updates <code>/config.ini</code>, then resets the FPGA board.</p></div><button id="fpga-list" class="secondary">List installed</button></div>
+    <div class="grid two">
+      <fieldset><legend>Install</legend>
+        <label>Bitstream<input id="bitstream-file" type="file" accept=".bin,application/octet-stream"></label>
+        <label>Project name<input id="bitstream-name" value="tt_um_ttsky26c_vga_qspi"></label>
+        <label>Startup clock Hz<input id="bitstream-clock" type="number" min="0" max="500000000" value="25175000"></label>
+        <button id="bitstream-upload">Upload, configure, reset</button>
+      </fieldset>
+      <fieldset><legend>Remove</legend>
+        <label>Installed filename<input id="bitstream-delete-name" placeholder="tt_um_example.bin"></label>
+        <button id="bitstream-delete" class="danger">Delete bitstream</button>
+        <p class="small">The FPGA board must be connected; shared Pmods are routed SAFE during installation. A successful install intentionally disconnects USB during reset.</p>
+      </fieldset>
+    </div>
+    <pre id="fpga-output">No operation yet.</pre>
+  </section>
+
+  <section id="panel-storage" class="panel">
+    <div class="panel-head"><div><h1>QSPI storage Pmod</h1><p>Exact W25Q128JV detect, exact-range erase, and streamed program/readback.</p></div><button id="qspi-detect" class="secondary">Detect</button></div>
+    <div class="grid three">
+      <fieldset><legend>Flash range</legend>
+        <label>Offset<input id="qspi-offset" value="0x000000"></label><label>Length<input id="qspi-length" value="4096"></label>
+        <div class="actions"><button id="qspi-read">Read</button><button id="qspi-erase" class="danger">Erase exact range</button></div>
+      </fieldset>
+      <fieldset><legend>Program</legend>
+        <label>Binary<input id="qspi-file" type="file" accept=".bin,application/octet-stream"></label>
+        <button id="qspi-program">Program & verify</button>
+        <p class="small">Bytes outside an unaligned first or last 4 KiB sector are preserved.</p>
+      </fieldset>
+      <fieldset><legend>PSRAM</legend>
+        <label>Chip<select id="psram-chip"><option>A</option><option>B</option></select></label>
+        <label>Test bytes<input id="psram-length" type="number" min="1" max="4096" value="4096"></label>
+        <button id="psram-test" disabled>Requires scoped hardware-timed driver</button>
+        <p class="small warning">Software GPIO cannot guarantee the standard PSRAM's 8 us maximum CE-low time, so direct access fails closed.</p>
+      </fieldset>
+    </div>
+    <pre id="storage-output">No operation yet.</pre>
+  </section>
+
+  <section id="panel-gamepad" class="panel">
+    <div class="panel-head"><div><h1>Gamepad Pmod</h1><p>Stream verified CH32V003 firmware through PMOD IO4, then inspect live two-controller reports.</p></div><button id="gamepad-sample" class="secondary">Sample now</button></div>
+    <div class="grid two">
+      <fieldset><legend>Firmware update</legend>
+        <label>CH32V003 binary<input id="gamepad-file" type="file" accept=".bin,application/octet-stream"></label>
+        <label class="check"><input id="gamepad-jumper" type="checkbox"> Programming jumper connects PRJ to SWIO</label>
+        <button id="gamepad-program" class="danger">Erase, program & full verify</button>
+      </fieldset>
+      <fieldset><legend>Live test</legend>
+        <label>Frames<input id="gamepad-frames" type="number" min="1" max="120" value="3"></label>
+        <p class="small">Default signals: latch ui_in[4], clock ui_in[5], data ui_in[6]. Complete frames from both controllers are required.</p>
+      </fieldset>
+    </div>
+    <div id="gamepad-view" class="controllers"></div>
+    <pre id="gamepad-output">No operation yet.</pre>
+  </section>
+
+  <section id="panel-backup" class="panel">
+    <div class="panel-head"><div><h1>Backup & recovery</h1><p>Portable JSON backup of configuration and board files, guarded to 256 files and 32 MiB.</p></div></div>
+    <div class="grid two">
+      <fieldset><legend>Create backup</legend>
+        <label>One path per line<textarea id="backup-roots" rows="7">/config.ini
+/bitstreams
+/shuttles</textarea></label>
+        <button id="backup-create">Download backup</button>
+      </fieldset>
+      <fieldset><legend>Restore backup</legend>
+        <label>Companion backup JSON<input id="backup-file" type="file" accept="application/json,.json"></label>
+        <button id="backup-restore" class="danger">Validate & restore</button>
+        <p class="small">Restore accepts only config, bitstreams, shuttles, examples, logs, and user paths. It never overwrites boot firmware.</p>
+      </fieldset>
+    </div>
+    <pre id="backup-output">No operation yet.</pre>
+  </section>
+
+  <section id="panel-hil" class="panel">
+    <div class="panel-head"><div><h1>Hardware-in-the-loop</h1><p>Execute a trusted local script on one board or compare the same script across ASIC and FPGA.</p></div><button id="factory-test" class="secondary">Firmware factory test</button></div>
+    <label>MicroPython script<textarea id="hil-source" rows="12">result = {
+    "ui_in": int(tt.ui_in.value),
+    "uo_out": int(tt.uo_out.value),
+    "uio_out": int(tt.uio_out.value),
+}</textarea></label>
+    <div class="actions"><label>Run on<select id="hil-target"><option value="active">Selected target</option><option value="both">ASIC then FPGA</option></select></label><button id="hil-run">Run test</button></div>
+    <p class="small warning">This is a diagnostic tool, not release evidence. The trusted script has full board access; the companion acquires every pin lease and restores SAFE mode afterward.</p>
+    <pre id="hil-output">No operation yet.</pre>
+  </section>
+
+  <section id="panel-terminal" class="panel">
+    <div class="panel-head"><div><h1>Interactive REPL</h1><p>Terminal mode exclusively owns the selected board and all Pmod routes until detached.</p></div><div class="actions"><button id="terminal-attach">Attach</button><button id="terminal-detach" class="secondary">Detach</button></div></div>
+    <pre id="terminal-output" class="terminal">Terminal detached.</pre>
+    <div class="terminal-input"><input id="terminal-input" placeholder="print(tt)"><button id="terminal-send">Send</button></div>
+  </section>
+
+  <section class="log"><div class="panel-head"><h2>Activity</h2><button id="log-clear" class="secondary">Clear</button></div><pre id="activity">Ready.</pre></section>
+</main>
+<footer>Local, dependency-free build. Read <a href="hardware/README.md">selector wiring</a> and <a href="legal/THIRD_PARTY.md">third-party provenance</a>.</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -4,14 +4,22 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   docs:
     runs-on: ubuntu-24.04
     steps:
-      - name: Checkout repo
-        uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          submodules: recursive
+          persist-credentials: false
 
-      - name: Build docs
-        uses: TinyTapeout/tt-gds-action/docs@tt10
+      - name: Validate documentation and publish the datasheet
+        uses: TinyTapeout/tt-gds-action/docs@651ea05e19e86a9c26d00307e8081ceb53d328d3 # ttsky26c
+        with:
+          tools-ref: ff75e344cd8b65c744081e3719e0cb926203eb57

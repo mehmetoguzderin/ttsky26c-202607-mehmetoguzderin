@@ -1,0 +1,342 @@
+name: generate
+
+on:
+  push:
+    paths:
+      - "src/**/*.v"
+      - "src/**/*.sdc"
+      - "src/**/*.loc"
+      - "src/config.json"
+      - "info.yaml"
+      - "LICENSE"
+      - "README.md"
+      - "docs/**"
+      - ".gitattributes"
+      - ".gitignore"
+      - "tools/**"
+      - "test/**"
+      - ".devcontainer/**"
+      - ".github/workflows/*.yaml"
+      - "companion.sh"
+      - "companion/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: generate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+            timeout: 480
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            timeout: 480
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.timeout }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Free disk space for the native toolchain image
+        run: |
+          mkdir -p "$RUNNER_TEMP/runner-diagnostics"
+          runner_toolcache_path="${AGENT_TOOLSDIRECTORY:-/opt/hostedtoolcache}"
+          test "$runner_toolcache_path" = /opt/hostedtoolcache
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/local/.ghcup /opt/ghc /usr/local/share/boost "$runner_toolcache_path"
+          docker system prune -af --volumes
+          {
+            echo "runner disk after cleanup"
+            df -h /
+            echo "docker disk after cleanup"
+            docker system df -v || true
+          } | tee "$RUNNER_TEMP/runner-diagnostics/after-cleanup.txt"
+
+      - name: Build the native toolchain image
+        run: DOCKER_BUILDKIT=1 docker build -t tt-generated:${{ matrix.arch }} .devcontainer
+
+      - name: Record post-build disk usage
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/runner-diagnostics"
+          {
+            echo "runner disk after Buildx"
+            df -h /
+            echo "docker disk after Buildx"
+            docker system df -v || true
+            echo "Buildx cache after Buildx"
+            docker buildx du || true
+            echo "native image after Buildx"
+            docker image inspect tt-generated:${{ matrix.arch }} || true
+          } | tee "$RUNNER_TEMP/runner-diagnostics/after-buildx.txt"
+
+      - name: Verify native image architecture
+        run: |
+          case "${{ matrix.arch }}:$(uname -m)" in
+            amd64:x86_64|arm64:aarch64) ;;
+            *) echo "runner architecture does not match ${{ matrix.arch }}" >&2; exit 1 ;;
+          esac
+          test "$(docker image inspect --format '{{.Architecture}}' tt-generated:${{ matrix.arch }})" = "${{ matrix.arch }}"
+          test "$(docker run --rm tt-generated:${{ matrix.arch }} dpkg --print-architecture)" = "${{ matrix.arch }}"
+
+      - name: Validate browser companion and release tooling in the native image
+        run: |
+          docker run --rm --pids-limit 4096 \
+            -e LANG=C.UTF-8 -e LC_ALL=C.UTF-8 -e TZ=UTC \
+            -e SOURCE_DATE_EPOCH=0 -e PYTHONHASHSEED=0 -e NO_COLOR=1 \
+            -v "$PWD:/workspace" -w /workspace \
+            tt-generated:${{ matrix.arch }} bash -c \
+              './companion.sh test && python3 -m unittest discover -s tools -p "test_*.py"'
+
+      - name: Generate and validate natively
+        run: |
+          mkdir -p "$RUNNER_TEMP/generated"
+          docker run --rm \
+            --memory 8g --memory-swap 8g --pids-limit 4096 \
+            --tmpfs /tmp:rw,exec,nosuid,size=512m \
+            -e LANG=C.UTF-8 -e LC_ALL=C.UTF-8 -e TZ=UTC \
+            -e SOURCE_DATE_EPOCH=0 -e PYTHONHASHSEED=0 -e NO_COLOR=1 \
+            -e GITHUB_SERVER_URL -e GITHUB_REPOSITORY -e GITHUB_RUN_ID -e GITHUB_SHA \
+            -v "$PWD:/workspace" -v "$RUNNER_TEMP/generated:/out" -w /workspace \
+            tt-generated:${{ matrix.arch }} \
+            bash -o pipefail -c 'python3 tools/generate.py build --output /out/generated.v | tee /out/report.json &&
+                                 cmp -s /out/generated.v src/generated.v || { diff -u src/generated.v /out/generated.v; exit 1; } &&
+                                 python3 tools/generate.py check --path /out/generated.v &&
+                                 mkdir -p /out/fpga/build &&
+                                 cp build/generated/fpga/tt_um_ttsky26c_vga_qspi.bin /out/fpga/build/ &&
+                                 cp build/generated/fpga/tt_um_ttsky26c_vga_qspi.asc /out/fpga/build/ &&
+                                 cp build/generated/fpga/fpga.json /out/fpga/build/tt_um_ttsky26c_vga_qspi.json &&
+                                 cp build/generated/fpga/01-synth.log build/generated/fpga/02-nextpnr.log /out/fpga/build/ &&
+                                 cp build/generated/fpga/wrap.v build/generated/fpga/fabricfox-v2.pcf build/generated/fpga/fpga-preflight.ys build/generated/fpga/fpga.ys build/generated/fpga/abc9.script /out/fpga/build/ &&
+                                 cp -R docs src /out/fpga/ && cp info.yaml LICENSE /out/fpga/ &&
+                                 cp /out/generated.v /out/fpga/src/generated.v &&
+                                 cp /out/report.json /out/fpga/build/strict-report.json'
+          test "$(jq -r .arch "$RUNNER_TEMP/generated/report.json")" = "${{ matrix.arch }}"
+
+      - name: Harden with the pinned stock PDK and enforce signoff
+        if: matrix.arch == 'amd64'
+        run: |
+          docker run --rm \
+            --memory 8g --memory-swap 8g --pids-limit 4096 \
+            --ulimit nofile=1048576:1048576 \
+            -e LANG=C.UTF-8 -e LC_ALL=C.UTF-8 -e TZ=UTC \
+            -e SOURCE_DATE_EPOCH=0 -e PYTHONHASHSEED=0 -e NO_COLOR=1 \
+            -e GITHUB_SERVER_URL -e GITHUB_REPOSITORY -e GITHUB_RUN_ID -e GITHUB_SHA \
+            -v "$PWD:/workspace" -v "$RUNNER_TEMP/generated:/out" -w /workspace \
+            tt-generated:amd64 \
+            bash -o pipefail -c 'python3 tools/generate.py gds --path /out/generated.v --deadline 7200 | tee /out/gds-report.json &&
+                                 make -C test GATES=yes \
+                                   PDK_ROOT=/workspace/build/gds/pdk/ciel/sky130/versions/8afc8346a57fe1ab7934ba5a6056ea8b43078e71 \
+                                   SRC="/workspace/build/gds/pdk/ciel/sky130/versions/8afc8346a57fe1ab7934ba5a6056ea8b43078e71/sky130A/libs.ref/sky130_fd_sc_hd/verilog/primitives.v /workspace/build/gds/pdk/ciel/sky130/versions/8afc8346a57fe1ab7934ba5a6056ea8b43078e71/sky130A/libs.ref/sky130_fd_sc_hd/verilog/sky130_fd_sc_hd.v /workspace/build/gds/project/tt_submission/tt_um_ttsky26c_vga_qspi.v" \
+                                   2>&1 | tee /out/gate-level.log &&
+                                 cp test/results.xml /out/gate-level-results.xml'
+
+          jq -e '.schema == 1 and .kind == "build" and .arch == "amd64" and
+            .top == "tt_um_ttsky26c_vga_qspi" and
+            (.design_sha256 | type == "string" and test("^[0-9a-f]{64}$")) and
+            (.fpga_placed as $fpga |
+              $fpga.lut4_limit == 792 and
+              ($fpga.lut4 | type == "number" and floor == . and . >= 0 and . < 792)) and
+            (.selected_metrics.asic_utilization_pct |
+              type == "number" and . >= 0 and . < 90) and
+            (.provenance.source_digest | type == "string" and test("^sha256:[0-9a-f]{64}$"))' \
+            "$RUNNER_TEMP/generated/report.json"
+
+          jq -e --arg top "tt_um_ttsky26c_vga_qspi" '.schema == 1 and .kind == "gds" and
+            .arch == "amd64" and .top == $top and
+            (.design_sha256 | type == "string" and test("^[0-9a-f]{64}$")) and
+            (.provenance.source_digest | type == "string" and test("^sha256:[0-9a-f]{64}$")) and
+            .tile_allocation == "1x1" and
+            .placement_density_limit_pct == 90 and
+            .placement_target_density_pct == 90 and
+            (.pre_fill_active_utilization_pct | type == "number" and . >= 0 and . < 90) and
+            .utilization_limit_pct == 90 and
+            .gds == "confirmed" and .signoff.status == "clean" and
+            .signoff.sta_corner_count == 9 and
+            .signoff.ir_source_points_per_net == 80 and
+            .signoff.setup_slack_ns >= 0 and .signoff.hold_slack_ns >= 0 and
+            .signoff.setup_tns_ns == 0 and .signoff.hold_tns_ns == 0 and
+            .post_layout.status == "clean" and
+            .post_layout.lvs.status == "matched" and
+            .post_layout.sdf.status == "hash-bound"' \
+            "$RUNNER_TEMP/generated/gds-report.json"
+
+          jq -e '
+            . as $metrics |
+            [
+              "flow__errors__count",
+              "design__lint_error__count",
+              "design__lint_timing_construct__count",
+              "design__lint_warning__count",
+              "design__inferred_latch__count",
+              "design__instance_unmapped__count",
+              "synthesis__check_error__count",
+              "design__violations",
+              "design__power_grid_violation__count",
+              "design__max_slew_violation__count",
+              "design__max_cap_violation__count",
+              "design__max_fanout_violation__count",
+              "route__drc_errors",
+              "route__antenna_violation__count",
+              "antenna__violating__nets",
+              "antenna__violating__pins",
+              "design__critical_disconnected_pin__count",
+              "magic__drc_error__count",
+              "magic__illegal_overlap__count",
+              "klayout__drc_error__count",
+              "design__xor_difference__count",
+              "design__lvs_error__count",
+              "design__lvs_device_difference__count",
+              "design__lvs_net_difference__count",
+              "design__lvs_property_fail__count",
+              "design__lvs_unmatched_device__count",
+              "design__lvs_unmatched_net__count",
+              "design__lvs_unmatched_pin__count",
+              "timing__setup_vio__count",
+              "timing__setup_r2r_vio__count",
+              "timing__hold_vio__count",
+              "timing__hold_r2r_vio__count"
+            ] as $zero_metrics |
+            all($zero_metrics[]; . as $name |
+              ($metrics | has($name)) and $metrics[$name] == 0) and
+            $metrics.timing__setup__ws >= 0 and
+            $metrics.timing__hold__ws >= 0 and
+            $metrics.timing__setup__tns == 0 and
+            $metrics.timing__hold__tns == 0' \
+            build/gds/project/runs/wokwi/final/metrics.json
+
+          jq -e '. == {
+            "FLOW_NAME":"LibreLane",
+            "FLOW_VERSION":"3.0.5",
+            "PDK":"sky130A",
+            "PDK_SOURCE":"open_pdks",
+            "PDK_VERSION":"8afc8346a57fe1ab7934ba5a6056ea8b43078e71"
+          }' build/gds/project/tt_submission/pdk.json
+          cmp build/gds/project/runs/wokwi/pdk.json build/gds/project/tt_submission/pdk.json
+
+          design_sha256=$(sha256sum "$RUNNER_TEMP/generated/generated.v" | cut -d' ' -f1)
+          test "$(jq -r .design_sha256 "$RUNNER_TEMP/generated/report.json")" = "$design_sha256"
+          test "$(jq -r .design_sha256 "$RUNNER_TEMP/generated/gds-report.json")" = "$design_sha256"
+          test "$(jq -r .design_sha256 build/gds/project/tt_submission/commit_id.json)" = "$design_sha256"
+          gds_sha256=$(sha256sum build/gds/project/tt_submission/tt_um_ttsky26c_vga_qspi.gds | cut -d' ' -f1)
+          test "$(jq -r '.release_artifacts["tt_submission/tt_um_ttsky26c_vga_qspi.gds"].sha256' "$RUNNER_TEMP/generated/gds-report.json")" = "$gds_sha256"
+          test "$(jq -cS .provenance "$RUNNER_TEMP/generated/report.json")" = \
+               "$(jq -cS .provenance "$RUNNER_TEMP/generated/gds-report.json")"
+
+      - name: Publish Tiny Tapeout submission
+        if: matrix.arch == 'amd64'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: tt_submission
+          path: |
+            build/gds/project/src
+            build/gds/project/docs
+            build/gds/project/native_precheck/summary.json
+            build/gds/project/native_precheck/*/stdout.log
+            build/gds/project/native_precheck/*/stderr.log
+            build/gds/project/native_precheck/*/precheck/reports/results.xml
+            build/gds/project/tt_submission
+            build/gds/project/info.yaml
+            build/gds/project/LICENSE
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Publish GDS render
+        if: matrix.arch == 'amd64'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: gds_render
+          path: build/gds/project/gds_render.png
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Publish ASIC signoff evidence
+        if: matrix.arch == 'amd64'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: asic_signoff_evidence
+          path: |
+            build/gds/harden.log
+            build/gds/project/runs/wokwi/**
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Publish manifest-bound post-layout evidence
+        if: matrix.arch == 'amd64'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: post_layout_evidence
+          path: build/gds/project/runs/wokwi/release-evidence
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 90
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: generated-${{ matrix.arch }}
+          path: ${{ runner.temp }}/generated
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Capture failed native-build evidence
+        if: always() && failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: native-failure-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/generated/*.json
+            ${{ runner.temp }}/generated/*.log
+            build/generated/fpga/*.log
+            build/gds/harden.log
+            build/gds/project/runs/wokwi/**/error.txt
+            build/gds/project/runs/wokwi/**/reports/**
+            build/gds/project/runs/wokwi/final/metrics.json
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Record final runner disk usage
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/runner-diagnostics"
+          {
+            echo "runner disk at job end"
+            df -h /
+            echo "docker disk at job end"
+            docker system df -v || true
+            echo "Buildx cache at job end"
+            docker buildx du || true
+          } | tee "$RUNNER_TEMP/runner-diagnostics/final.txt"
+
+      - name: Publish runner disk diagnostics
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: runner-diagnostics-${{ matrix.arch }}
+          path: ${{ runner.temp }}/runner-diagnostics
+          if-no-files-found: warn
+          retention-days: 30
+
+  reproducible:
+    needs: validate
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: generated-*
+          path: generated
+      - run: cmp generated/generated-amd64/generated.v generated/generated-arm64/generated.v
+      - run: cmp generated/generated-amd64/fpga/build/tt_um_ttsky26c_vga_qspi.bin generated/generated-arm64/fpga/build/tt_um_ttsky26c_vga_qspi.bin
+      - run: test "$(jq -r .arch generated/generated-amd64/report.json)" = amd64
+      - run: test "$(jq -r .arch generated/generated-arm64/report.json)" = arm64
+      - run: test "$(jq -cS .provenance generated/generated-amd64/report.json)" = "$(jq -cS .provenance generated/generated-arm64/report.json)"
+      - run: test "$(jq -r .design_sha256 generated/generated-amd64/report.json)" = "$(jq -r .design_sha256 generated/generated-arm64/report.json)"

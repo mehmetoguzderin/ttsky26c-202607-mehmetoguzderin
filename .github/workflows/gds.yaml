@@ -1,38 +1,322 @@
 name: gds
 
 on:
-  push:
-  workflow_dispatch:
-  schedule:
-    - cron: '0 8 1 * *'  # Run at 08:00 UTC on the 1st of every month
-  
+  workflow_run:
+    workflows: [generate]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
 
 jobs:
   gds:
+    if: github.event.workflow_run.head_branch == github.event.repository.default_branch
     runs-on: ubuntu-24.04
     steps:
-      - name: checkout repo
-        uses: actions/checkout@v4
-        with:
-          submodules: recursive
+      - name: Require a successful native generation run
+        run: test "${{ github.event.workflow_run.conclusion }}" = success
 
-      - name: Build GDS
-        uses: TinyTapeout/tt-gds-action@tt10
+      - name: Checkout exact validator
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          flow: openlane2
+          fetch-depth: 1
+          persist-credentials: false
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Download validated submission
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: tt_submission
+          path: relay/tt_submission
+          github-token: ${{ github.token }}
+          run-id: ${{ github.event.workflow_run.id }}
+
+      - name: Download validated render
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: gds_render
+          path: relay/gds_render
+          github-token: ${{ github.token }}
+          run-id: ${{ github.event.workflow_run.id }}
+
+      - name: Download native build and signoff reports
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: generated-amd64
+          path: relay/generated
+          github-token: ${{ github.token }}
+          run-id: ${{ github.event.workflow_run.id }}
+
+      - name: Download manifest-bound post-layout evidence
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: post_layout_evidence
+          path: relay/post_layout_evidence
+          github-token: ${{ github.token }}
+          run-id: ${{ github.event.workflow_run.id }}
+
+      - name: Verify stock submission, signoff, hashes, and provenance
+        shell: bash
+        env:
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          SOURCE_WORKFLOW_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id }}
+          REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          set -euo pipefail
+          top=$(yq -r '.project.top_module' relay/tt_submission/info.yaml)
+          test -n "$top"
+          test "$top" != null
+          test -s relay/tt_submission/LICENSE
+          test -s relay/tt_submission/docs/info.md
+          test -s relay/tt_submission/src/generated.v
+          test -s relay/tt_submission/tt_submission/$top.gds
+          test -s relay/tt_submission/tt_submission/$top.oas
+          test -s relay/tt_submission/tt_submission/$top.lef
+          test -s relay/tt_submission/tt_submission/$top.v
+          test -s relay/tt_submission/tt_submission/pdk.json
+          test -s relay/tt_submission/tt_submission/resolved.json
+          test -s relay/tt_submission/tt_submission/commit_id.json
+          test -s relay/tt_submission/tt_submission/stats/metrics.csv
+          test -s relay/tt_submission/tt_submission/stats/synthesis-stats.txt
+          test -s relay/gds_render/gds_render.png
+          test -s relay/generated/report.json
+          test -s relay/generated/gds-report.json
+
+          spefs=$(find relay/tt_submission/tt_submission -maxdepth 1 -type f -name '*.spef' -printf '%f\n' | sort)
+          expected_spefs=$(printf '%s\n' "$top.max.spef" "$top.min.spef" "$top.nom.spef")
+          test "$spefs" = "$expected_spefs"
+
+          jq -e '. == {
+            "FLOW_NAME":"LibreLane",
+            "FLOW_VERSION":"3.0.5",
+            "PDK":"sky130A",
+            "PDK_SOURCE":"open_pdks",
+            "PDK_VERSION":"8afc8346a57fe1ab7934ba5a6056ea8b43078e71"
+          }' relay/tt_submission/tt_submission/pdk.json
+
+          jq -e --arg top "$top" '.schema == 1 and .kind == "build" and
+            .arch == "amd64" and .top == $top and
+            (.design_sha256 | type == "string" and test("^[0-9a-f]{64}$")) and
+            (.fpga_placed as $fpga |
+              $fpga.lut4_limit == 792 and
+              ($fpga.lut4 | type == "number" and floor == . and . >= 0 and . < 792)) and
+            (.selected_metrics.asic_utilization_pct |
+              type == "number" and . >= 0 and . < 90) and
+            (.provenance.source_digest | type == "string" and test("^sha256:[0-9a-f]{64}$"))' \
+            relay/generated/report.json
+
+          jq -e --arg top "$top" '.schema == 1 and .kind == "gds" and
+            .arch == "amd64" and .top == $top and
+            (.design_sha256 | type == "string" and test("^[0-9a-f]{64}$")) and
+            (.provenance.source_digest | type == "string" and test("^sha256:[0-9a-f]{64}$")) and
+            .tile_allocation == "1x1" and
+            .placement_density_limit_pct == 90 and
+            .placement_target_density_pct == 90 and
+            (.pre_fill_active_utilization_pct | type == "number" and . >= 0 and . < 90) and
+            .utilization_limit_pct == 90 and
+            .gds == "confirmed" and .signoff.status == "clean" and
+            .signoff.sta_corner_count == 9 and
+            .signoff.ir_source_points_per_net == 80 and
+            .signoff.setup_slack_ns >= 0 and .signoff.hold_slack_ns >= 0 and
+            .signoff.setup_tns_ns == 0 and .signoff.hold_tns_ns == 0 and
+            .post_layout.status == "clean" and
+            .post_layout.lvs.status == "matched" and
+            .post_layout.sdf.status == "hash-bound"' \
+            relay/generated/gds-report.json
+
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+
+          root = Path("relay/tt_submission")
+          report = json.loads(Path("relay/generated/gds-report.json").read_text(encoding="utf-8"))
+          build = json.loads(Path("relay/generated/report.json").read_text(encoding="utf-8"))
+          commit = json.loads((root / "tt_submission/commit_id.json").read_text(encoding="utf-8"))
+          top = report["top"]
+
+          if report.get("provenance") != build.get("provenance"):
+              raise SystemExit("build and GDS provenance differ")
+          provenance = report["provenance"]
+          if (
+              provenance.get("commit") != os.environ["HEAD_SHA"]
+              or provenance.get("workflow_url") != os.environ["SOURCE_WORKFLOW_URL"]
+              or str(provenance.get("repo", "")).removesuffix(".git")
+              != os.environ["REPOSITORY_URL"]
+          ):
+              raise SystemExit("relayed reports do not originate from the selected run")
+          if any(commit.get(key) != value for key, value in provenance.items()):
+              raise SystemExit("submission commit metadata differs from report provenance")
+
+          design = (root / "src/generated.v").read_bytes()
+          if hashlib.sha256(design).hexdigest() != report.get("design_sha256"):
+              raise SystemExit("relayed generated Verilog hash differs from the GDS report")
+
+          records = report.get("release_artifacts")
+          if not isinstance(records, dict) or not records:
+              raise SystemExit("GDS report lacks its release artifact inventory")
+          observed = {}
+
+          def add(path, name):
+              if path.is_symlink() or not path.is_file():
+                  raise SystemExit(f"invalid relayed release artifact: {path}")
+              data = path.read_bytes()
+              observed[name] = {
+                  "bytes": len(data),
+                  "sha256": hashlib.sha256(data).hexdigest(),
+              }
+
+          for path in sorted((root / "tt_submission").rglob("*")):
+              if path.is_file() or path.is_symlink():
+                  add(path, "tt_submission/" + path.relative_to(root / "tt_submission").as_posix())
+          native = root / "native_precheck"
+          if native.exists():
+              for path in sorted(native.rglob("*")):
+                  if path.is_file() or path.is_symlink():
+                      add(path, "native_precheck/" + path.relative_to(native).as_posix())
+          add(Path("relay/gds_render/gds_render.png"), "gds_render.png")
+          post = Path("relay/post_layout_evidence")
+          for path in sorted(post.rglob("*")):
+              if path.is_file() or path.is_symlink():
+                  add(
+                      path,
+                      "runs/wokwi/release-evidence/" + path.relative_to(post).as_posix(),
+                  )
+
+          if records != observed:
+              missing = sorted(set(records) - set(observed))
+              extra = sorted(set(observed) - set(records))
+              changed = sorted(
+                  name for name in set(records) & set(observed)
+                  if records[name] != observed[name]
+              )
+              raise SystemExit(
+                  f"relayed artifacts differ from report: missing={missing}, extra={extra}, changed={changed}"
+              )
+          PY
+
+      - name: Relay submission to this workflow
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: tt_submission
+          path: relay/tt_submission
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Relay render to this workflow
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: gds_render
+          path: relay/gds_render
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Relay manifest-bound post-layout evidence to this workflow
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: post_layout_evidence
+          path: relay/post_layout_evidence
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Capture relay-validation failure evidence
+        if: always() && failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: gds-relay-failure
+          path: |
+            relay/generated/*.json
+            relay/post_layout_evidence/**
+            relay/tt_submission/native_precheck/**
+            relay/tt_submission/tt_submission/commit_id.json
+            relay/tt_submission/tt_submission/pdk.json
+            relay/tt_submission/tt_submission/resolved.json
+          if-no-files-found: warn
+          retention-days: 30
 
   precheck:
     needs: gds
     runs-on: ubuntu-24.04
     steps:
-      - name: Run Tiny Tapeout Precheck
-        uses: TinyTapeout/tt-gds-action/precheck@tt10
+      - name: Run official Tiny Tapeout precheck on the final GDS
+        uses: TinyTapeout/tt-gds-action/precheck@651ea05e19e86a9c26d00307e8081ceb53d328d3 # ttsky26c
+        with:
+          tools-ref: ff75e344cd8b65c744081e3719e0cb926203eb57
 
-  viewer:
+      - name: Upload official precheck reports
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: official_precheck_evidence
+          path: tt/precheck/reports
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Capture official precheck failure reports
+        if: always() && failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: official-precheck-failure
+          path: tt/precheck/reports
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 30
+
+  gl_test:
     needs: gds
     runs-on: ubuntu-24.04
-    permissions:
-      pages: write      # to deploy to Pages
-      id-token: write   # to verify the deployment originates from an appropriate source
     steps:
-      - uses: TinyTapeout/tt-gds-action/viewer@tt10
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - name: Run the official Tiny Tapeout gate-level test
+        uses: TinyTapeout/tt-gds-action/gl_test@651ea05e19e86a9c26d00307e8081ceb53d328d3 # ttsky26c
+
+  viewer:
+    needs: [gds, precheck, gl_test]
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+      pages: write
+      id-token: write
+    steps:
+      - name: Detect whether GitHub Pages is enabled
+        id: pages
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          status="$(curl --silent --show-error --location \
+            --output "$RUNNER_TEMP/pages-site.json" \
+            --write-out '%{http_code}' \
+            --header 'Accept: application/vnd.github+json' \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header 'X-GitHub-Api-Version: 2022-11-28' \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/pages")"
+          case "$status" in
+            200) echo 'enabled=true' >> "$GITHUB_OUTPUT" ;;
+            404) echo 'enabled=false' >> "$GITHUB_OUTPUT" ;;
+            *)
+              echo "GitHub Pages status probe returned HTTP $status" >&2
+              cat "$RUNNER_TEMP/pages-site.json" >&2
+              exit 1
+              ;;
+          esac
+
+      - name: Publish the GDS viewer
+        if: steps.pages.outputs.enabled == 'true'
+        uses: TinyTapeout/tt-gds-action/viewer@651ea05e19e86a9c26d00307e8081ceb53d328d3 # ttsky26c
+
+      - name: Record disabled Pages deployment
+        if: steps.pages.outputs.enabled == 'false'
+        shell: bash
+        run: |
+          echo '::notice title=GitHub Pages disabled::Validated GDS artifacts were not published.'
+          echo '### GDS viewer' >> "$GITHUB_STEP_SUMMARY"
+          echo >> "$GITHUB_STEP_SUMMARY"
+          echo 'GitHub Pages is disabled; the validated GDS artifacts were not published.' >> "$GITHUB_STEP_SUMMARY"

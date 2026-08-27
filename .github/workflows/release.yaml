@@ -1,0 +1,666 @@
+name: release
+
+run-name: release ${{ inputs.commit_sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit_sha:
+        description: Exact 40-character commit SHA to release
+        required: true
+        type: string
+      generate_run_id:
+        description: Successful generate workflow run ID for the exact commit
+        required: true
+        type: string
+      gds_run_id:
+        description: Successful gds workflow run ID for the exact commit
+        required: true
+        type: string
+      fpga_run_id:
+        description: Successful fpga workflow run ID for the exact commit
+        required: true
+        type: string
+      docs_run_id:
+        description: Successful docs workflow run ID for the exact commit
+        required: true
+        type: string
+      official_gds_run_id:
+        description: Successful official-gds workflow run ID for the exact commit
+        required: true
+        type: string
+      board_evidence_run_id:
+        description: Successful exact-commit run ID containing board_qualification_evidence
+        required: true
+        type: string
+      qualification_as_of:
+        description: Fixed ISO-8601 time used to check qualification freshness
+        required: true
+        type: string
+      source_digest:
+        description: Independently recorded sha256 source digest
+        required: true
+        type: string
+      design_sha256:
+        description: Independently recorded generated Verilog SHA-256
+        required: true
+        type: string
+      gds_sha256:
+        description: Independently recorded final native GDS SHA-256
+        required: true
+        type: string
+      fpga_sha256:
+        description: Independently recorded FPGA bitstream SHA-256
+        required: true
+        type: string
+      docs_sha256:
+        description: Independently recorded official datasheet SHA-256
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.commit_sha }}
+  cancel-in-progress: false
+
+jobs:
+  assemble:
+    name: assemble verified release bundle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      release_artifact_id: ${{ steps.release_artifact.outputs.artifact-id }}
+    env:
+      TARGET_SHA: ${{ inputs.commit_sha }}
+      GENERATE_RUN_ID: ${{ inputs.generate_run_id }}
+      GDS_RUN_ID: ${{ inputs.gds_run_id }}
+      FPGA_RUN_ID: ${{ inputs.fpga_run_id }}
+      DOCS_RUN_ID: ${{ inputs.docs_run_id }}
+      OFFICIAL_GDS_RUN_ID: ${{ inputs.official_gds_run_id }}
+      BOARD_RUN_ID: ${{ inputs.board_evidence_run_id }}
+      QUALIFICATION_AS_OF: ${{ inputs.qualification_as_of }}
+      EXPECT_SOURCE_DIGEST: ${{ inputs.source_digest }}
+      EXPECT_DESIGN_SHA256: ${{ inputs.design_sha256 }}
+      EXPECT_GDS_SHA256: ${{ inputs.gds_sha256 }}
+      EXPECT_FPGA_SHA256: ${{ inputs.fpga_sha256 }}
+      EXPECT_DOCS_SHA256: ${{ inputs.docs_sha256 }}
+    steps:
+      - name: Resolve exact successful runs and immutable artifact IDs
+        id: evidence
+        shell: bash
+        env:
+          API_URL: ${{ github.api_url }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GITHUB_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
+          WORKFLOW_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import urllib.error
+          import urllib.request
+          from pathlib import Path
+
+          sha = os.environ["TARGET_SHA"]
+          if re.fullmatch(r"[0-9a-f]{40}", sha) is None:
+              raise SystemExit("commit_sha must be exactly 40 lowercase hexadecimal digits")
+          if os.environ["WORKFLOW_REF"] != "refs/heads/" + os.environ["DEFAULT_BRANCH"]:
+              raise SystemExit("release workflow must be dispatched from the default branch")
+
+          identities = {
+              "EXPECT_SOURCE_DIGEST": r"sha256:[0-9a-f]{64}",
+              "EXPECT_DESIGN_SHA256": r"[0-9a-f]{64}",
+              "EXPECT_GDS_SHA256": r"[0-9a-f]{64}",
+              "EXPECT_FPGA_SHA256": r"[0-9a-f]{64}",
+              "EXPECT_DOCS_SHA256": r"[0-9a-f]{64}",
+          }
+          for name, pattern in identities.items():
+              if re.fullmatch(pattern, os.environ[name]) is None:
+                  raise SystemExit(f"{name} has an invalid fail-closed identity")
+
+          expected_runs = {
+              "generate": ("GENERATE_RUN_ID", ".github/workflows/generate.yaml"),
+              "gds": ("GDS_RUN_ID", ".github/workflows/gds.yaml"),
+              "fpga": ("FPGA_RUN_ID", ".github/workflows/fpga.yaml"),
+              "docs": ("DOCS_RUN_ID", ".github/workflows/docs.yaml"),
+              "official_gds": (
+                  "OFFICIAL_GDS_RUN_ID",
+                  ".github/workflows/official-gds.yaml",
+              ),
+          }
+          run_ids = {}
+          for label, (environment_name, _) in expected_runs.items():
+              value = os.environ[environment_name]
+              if re.fullmatch(r"[1-9][0-9]*", value) is None:
+                  raise SystemExit(f"{environment_name} must be a canonical positive integer")
+              run_ids[label] = int(value)
+          board_value = os.environ["BOARD_RUN_ID"]
+          if re.fullmatch(r"[1-9][0-9]*", board_value) is None:
+              raise SystemExit("BOARD_RUN_ID must be a canonical positive integer")
+          run_ids["board"] = int(board_value)
+          if len(set(run_ids.values())) != len(run_ids):
+              raise SystemExit("every evidence workflow run ID must be distinct")
+
+          api_url = os.environ["API_URL"].rstrip("/")
+          repository = os.environ["REPOSITORY"]
+          headers = {
+              "Accept": "application/vnd.github+json",
+              "Authorization": "Bearer " + os.environ["GITHUB_TOKEN"],
+              "User-Agent": "ttsky26c-fail-closed-release",
+              "X-GitHub-Api-Version": "2022-11-28",
+          }
+
+          def request_json(url):
+              request = urllib.request.Request(url, headers=headers)
+              try:
+                  with urllib.request.urlopen(request, timeout=30) as response:
+                      return json.load(response)
+              except (urllib.error.HTTPError, urllib.error.URLError, json.JSONDecodeError) as exc:
+                  raise SystemExit(f"GitHub API request failed for {url}: {exc}") from exc
+
+          def run_url(run_id, suffix=""):
+              return f"{api_url}/repos/{repository}/actions/runs/{run_id}{suffix}"
+
+          def require_run(label, run_id, expected_path=None):
+              run = request_json(run_url(run_id))
+              observed_repository = (run.get("repository") or {}).get("full_name")
+              expected_url = f"{os.environ['REPOSITORY_URL']}/actions/runs/{run_id}"
+              if (
+                  run.get("id") != run_id
+                  or observed_repository != repository
+                  or run.get("head_sha") != sha
+                  or run.get("status") != "completed"
+                  or run.get("conclusion") != "success"
+                  or run.get("html_url") != expected_url
+                  or type(run.get("run_attempt")) is not int
+                  or run["run_attempt"] <= 0
+              ):
+                  raise SystemExit(f"{label} run is not a successful exact-commit repository run")
+              if expected_path is not None and run.get("path") != expected_path:
+                  raise SystemExit(
+                      f"{label} run used {run.get('path')!r}, expected {expected_path!r}"
+                  )
+              jobs = request_json(run_url(run_id, "/jobs?filter=latest&per_page=100"))
+              if jobs.get("total_count") != len(jobs.get("jobs", [])):
+                  raise SystemExit(f"{label} run has an ambiguous or paginated job inventory")
+              job_rows = jobs.get("jobs")
+              if not isinstance(job_rows, list) or not job_rows:
+                  raise SystemExit(f"{label} run has no jobs")
+              if any(job.get("conclusion") != "success" for job in job_rows):
+                  raise SystemExit(f"{label} run contains a non-successful or skipped job")
+              names = [job.get("name") for job in job_rows]
+              if len(names) != len(set(names)) or any(not isinstance(name, str) for name in names):
+                  raise SystemExit(f"{label} run has an ambiguous job inventory")
+              if label == "generate":
+                  if names.count("reproducible") != 1 or sum(
+                      name.startswith("validate (") for name in names
+                  ) != 2 or len(names) != 3:
+                      raise SystemExit(f"generate required job inventory differs: {names}")
+                  normalized_names = ["reproducible"]
+                  for architecture in ("amd64", "arm64"):
+                      matches = [
+                          name
+                          for name in names
+                          if name.startswith("validate (")
+                          and name[len("validate ("):].startswith(architecture + ",")
+                      ]
+                      if len(matches) != 1:
+                          raise SystemExit(
+                              f"generate lacks one unambiguous {architecture} validation job"
+                          )
+                      normalized_names.append(f"validate ({architecture})")
+              elif label == "board":
+                  normalized_names = names
+              else:
+                  expected_jobs = {
+                      "gds": {"gds", "precheck", "gl_test", "viewer"},
+                      "fpga": {"fpga"},
+                      "docs": {"docs"},
+                      "official_gds": {"gds", "precheck", "gl_test"},
+                  }[label]
+                  if set(names) != expected_jobs:
+                      raise SystemExit(f"{label} required job inventory differs: {names}")
+                  normalized_names = names
+              return run, sorted(normalized_names)
+
+          resolved_runs = {}
+          for label, (_, path) in expected_runs.items():
+              resolved_runs[label] = require_run(label, run_ids[label], path)
+          resolved_runs["board"] = require_run("board", run_ids["board"])
+          board_path = resolved_runs["board"][0].get("path")
+          if (
+              not isinstance(board_path, str)
+              or not board_path.startswith(".github/workflows/")
+              or not board_path.endswith((".yaml", ".yml"))
+          ):
+              raise SystemExit("board qualification evidence came from an unidentified workflow")
+
+          expected_artifacts = {
+              "generate": {
+                  "generate_reports": "generated-amd64",
+              },
+              "gds": {
+                  "gds_submission": "tt_submission",
+                  "gds_render": "gds_render",
+                  "post_layout": "post_layout_evidence",
+                  "official_precheck": "official_precheck_evidence",
+              },
+              "fpga": {
+                  "fpga_bitstream": "fpga_bitstream",
+              },
+              "docs": {
+                  "docs_pdf": "PDF",
+              },
+              "official_gds": {
+                  "official_submission": "tt_submission",
+              },
+              "board": {
+                  "board_evidence": "board_qualification_evidence",
+              },
+          }
+          outputs = {}
+          artifact_records = {}
+          for label, wanted in expected_artifacts.items():
+              payload = request_json(run_url(run_ids[label], "/artifacts?per_page=100"))
+              artifacts = payload.get("artifacts")
+              if not isinstance(artifacts, list) or payload.get("total_count") != len(artifacts):
+                  raise SystemExit(f"{label} artifact inventory is ambiguous or paginated")
+              artifact_records[label] = {}
+              for output, name in wanted.items():
+                  matches = [artifact for artifact in artifacts if artifact.get("name") == name]
+                  if len(matches) != 1:
+                      raise SystemExit(
+                          f"{label} run must contain exactly one non-ambiguous {name!r} artifact"
+                      )
+                  artifact = matches[0]
+                  workflow_run = artifact.get("workflow_run") or {}
+                  if (
+                      artifact.get("expired") is not False
+                      or type(artifact.get("id")) is not int
+                      or artifact["id"] <= 0
+                      or type(artifact.get("size_in_bytes")) is not int
+                      or artifact["size_in_bytes"] <= 0
+                      or workflow_run.get("id") != run_ids[label]
+                      or workflow_run.get("head_sha") != sha
+                  ):
+                      raise SystemExit(f"{label} {name!r} artifact identity is invalid or expired")
+                  outputs[output] = str(artifact["id"])
+                  artifact_records[label][name] = {
+                      "id": artifact["id"],
+                      "size_in_bytes": artifact["size_in_bytes"],
+                  }
+
+          gate_record = {
+              "head_sha": sha,
+              "kind": "github-actions-release-gates",
+              "repository": os.environ["REPOSITORY_URL"],
+              "schema": 1,
+              "workflows": {},
+          }
+          for label in sorted(resolved_runs):
+              run, jobs = resolved_runs[label]
+              gate_record["workflows"][label] = {
+                  "artifacts": artifact_records[label],
+                  "conclusion": run["conclusion"],
+                  "jobs": jobs,
+                  "path": run["path"],
+                  "run_attempt": run["run_attempt"],
+                  "run_id": run["id"],
+                  "status": run["status"],
+                  "url": run["html_url"],
+              }
+          (Path(os.environ["RUNNER_TEMP"]) / "workflow-gates.json").write_text(
+              json.dumps(gate_record, indent=2, sort_keys=True) + "\n",
+              encoding="utf-8",
+          )
+
+          output_path = Path(os.environ["GITHUB_OUTPUT"])
+          with output_path.open("a", encoding="utf-8") as handle:
+              for name, value in sorted(outputs.items()):
+                  handle.write(f"{name}={value}\n")
+          PY
+
+      - name: Checkout the exact release commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          ref: ${{ inputs.commit_sha }}
+
+      - name: Verify checked-out release tooling identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TARGET_SHA"
+          test -s tools/create_release_bundle.py
+          test -s tools/verify_board_qualification.py
+          test -s companion/hardware/bom.json
+          test -s companion/hardware/qualification.schema.json
+          mkdir -p release-inputs
+          cp "$RUNNER_TEMP/workflow-gates.json" release-inputs/workflow-gates.json
+
+      - name: Download exact native build reports
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          artifact-ids: ${{ steps.evidence.outputs.generate_reports }}
+          github-token: ${{ github.token }}
+          path: release-inputs/generated
+          run-id: ${{ inputs.generate_run_id }}
+
+      - name: Download exact downstream submission
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          artifact-ids: ${{ steps.evidence.outputs.gds_submission }}
+          github-token: ${{ github.token }}
+          path: release-inputs/native-submission
+          run-id: ${{ inputs.gds_run_id }}
+
+      - name: Download exact downstream render
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          artifact-ids: ${{ steps.evidence.outputs.gds_render }}
+          github-token: ${{ github.token }}
+          path: release-inputs/native-render
+          run-id: ${{ inputs.gds_run_id }}
+
+      - name: Download exact post-layout evidence
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          artifact-ids: ${{ steps.evidence.outputs.post_layout }}
+          github-token: ${{ github.token }}
+          path: release-inputs/post-layout
+          run-id: ${{ inputs.gds_run_id }}
+
+      - name: Download exact official precheck evidence
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          artifact-ids: ${{ steps.evidence.outputs.official_precheck }}
+          github-token: ${{ github.token }}
+          path: release-inputs/official-precheck
+          run-id: ${{ inputs.gds_run_id }}
+
+      - name: Download exact validated FPGA evidence
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          artifact-ids: ${{ steps.evidence.outputs.fpga_bitstream }}
+          github-token: ${{ github.token }}
+          path: release-inputs/fpga
+          run-id: ${{ inputs.fpga_run_id }}
+
+      - name: Download exact official documentation
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          artifact-ids: ${{ steps.evidence.outputs.docs_pdf }}
+          github-token: ${{ github.token }}
+          path: release-inputs/docs
+          run-id: ${{ inputs.docs_run_id }}
+
+      - name: Download exact official root-GDS submission
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          artifact-ids: ${{ steps.evidence.outputs.official_submission }}
+          github-token: ${{ github.token }}
+          path: release-inputs/official-submission
+          run-id: ${{ inputs.official_gds_run_id }}
+
+      - name: Download operator-supplied physical board evidence
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          artifact-ids: ${{ steps.evidence.outputs.board_evidence }}
+          github-token: ${{ github.token }}
+          path: release-inputs/board
+          run-id: ${{ inputs.board_evidence_run_id }}
+
+      - name: Verify downloaded provenance and cross-build identity
+        shell: bash
+        env:
+          REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import sys
+          from pathlib import Path, PurePosixPath
+
+          tools_dir = Path("tools").resolve()
+          sys.path.insert(0, str(tools_dir))
+          import create_release_bundle as release_bundler
+
+          if Path(release_bundler.__file__).resolve() != tools_dir / "create_release_bundle.py":
+              raise SystemExit("release packager import did not resolve to the checked-out tooling")
+
+          top = "tt_um_ttsky26c_vga_qspi"
+          root = Path("release-inputs")
+          for path in root.rglob("*"):
+              if path.is_symlink():
+                  raise SystemExit(f"downloaded evidence contains a symlink: {path}")
+
+          required = [
+              root / "generated/report.json",
+              root / "generated/gds-report.json",
+              root / f"native-submission/tt_submission/{top}.gds",
+              root / f"native-submission/tt_submission/{top}.oas",
+              root / "native-submission/tt_submission/commit_id.json",
+              root / "native-submission/src/generated.v",
+              root / "native-render/gds_render.png",
+              root / "native-submission/native_precheck/summary.json",
+              root / "native-submission/native_precheck/hardening-pdk-supplemental/stdout.log",
+              root / "native-submission/native_precheck/hardening-pdk-supplemental/precheck/reports/results.xml",
+              root / "native-submission/native_precheck/official-pdk-supplemental/stdout.log",
+              root / "native-submission/native_precheck/official-pdk-supplemental/precheck/reports/results.xml",
+              root / "official-precheck/results.md",
+              root / "official-precheck/results.xml",
+              root / f"fpga/build/{top}.bin",
+              root / "fpga/build/strict-report.json",
+              root / "docs/datasheet.pdf",
+              root / f"official-submission/tt_submission/{top}.gds",
+              root / f"official-submission/tt_submission/{top}.oas",
+              root / "official-submission/tt_submission/commit_id.json",
+              root / "official-submission/src/generated.v",
+              root / "board/qualification.json",
+              root / "board/verification-report.json",
+          ]
+          for path in required:
+              if not path.is_file() or path.stat().st_size == 0:
+                  raise SystemExit(f"required release evidence is missing or empty: {path}")
+          for label in (
+              "hardening-pdk-supplemental",
+              "official-pdk-supplemental",
+          ):
+              stderr = root / f"native-submission/native_precheck/{label}/stderr.log"
+              if not stderr.is_file():
+                  raise SystemExit(
+                      f"required native-precheck stderr evidence is missing: {stderr}"
+                  )
+
+          def load(path):
+              return json.loads(path.read_text(encoding="utf-8"))
+
+          expected_generate_url = (
+              f"{os.environ['REPOSITORY_URL']}/actions/runs/{os.environ['GENERATE_RUN_ID']}"
+          )
+          for path in (
+              root / "generated/report.json",
+              root / "generated/gds-report.json",
+              root / "fpga/build/strict-report.json",
+          ):
+              report = load(path)
+              provenance = report.get("provenance") or {}
+              if (
+                  provenance.get("commit") != os.environ["TARGET_SHA"]
+                  or provenance.get("workflow_url") != expected_generate_url
+                  or str(provenance.get("repo", "")).removesuffix(".git")
+                  != os.environ["REPOSITORY_URL"]
+              ):
+                  raise SystemExit(f"evidence does not originate from the selected generate run: {path}")
+
+          native_commit = load(root / "native-submission/tt_submission/commit_id.json")
+          if (
+              native_commit.get("commit") != os.environ["TARGET_SHA"]
+              or native_commit.get("workflow_url") != expected_generate_url
+              or str(native_commit.get("repo", "")).removesuffix(".git")
+              != os.environ["REPOSITORY_URL"]
+          ):
+              raise SystemExit("native submission provenance differs from the selected generate run")
+
+          official_commit = load(root / "official-submission/tt_submission/commit_id.json")
+          expected_official_url = (
+              f"{os.environ['REPOSITORY_URL']}/actions/runs/{os.environ['OFFICIAL_GDS_RUN_ID']}"
+          )
+          if (
+              official_commit.get("commit") != os.environ["TARGET_SHA"]
+              or official_commit.get("workflow_url") != expected_official_url
+              or str(official_commit.get("repo", "")).removesuffix(".git")
+              != os.environ["REPOSITORY_URL"]
+          ):
+              raise SystemExit("official root-GDS submission provenance differs from its selected run")
+
+          try:
+              release_bundler.validate_independent_layout_identity(
+                  root / "native-submission/tt_submission",
+                  root / "official-submission/tt_submission",
+                  os.environ["EXPECT_GDS_SHA256"],
+              )
+          except release_bundler.BundleError as exc:
+              raise SystemExit(f"independent layout identity failed: {exc}") from exc
+          native_design = (root / "native-submission/src/generated.v").read_bytes()
+          official_design = (root / "official-submission/src/generated.v").read_bytes()
+          if native_design != official_design:
+              raise SystemExit("official root action did not consume the native generated Verilog")
+          if hashlib.sha256(official_design).hexdigest() != os.environ["EXPECT_DESIGN_SHA256"]:
+              raise SystemExit("official root-action design differs from the independent expected hash")
+
+          board_root = root / "board"
+          qualification = load(board_root / "qualification.json")
+          listed = set()
+          for index, record in enumerate(qualification.get("artifacts", [])):
+              value = record.get("path") if isinstance(record, dict) else None
+              if not isinstance(value, str):
+                  raise SystemExit(f"board artifact {index} has no canonical path")
+              path = PurePosixPath(value)
+              if path.is_absolute() or path.as_posix() != value or ".." in path.parts:
+                  raise SystemExit(f"board artifact {index} escapes its evidence root")
+              listed.add(value)
+          observed = {
+              path.relative_to(board_root).as_posix()
+              for path in board_root.rglob("*")
+              if path.is_file()
+          }
+          expected = listed | {"qualification.json", "verification-report.json"}
+          if observed != expected:
+              raise SystemExit("board evidence contains missing or unlisted files")
+          PY
+
+      - name: Create deterministic release archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          python3 tools/create_release_bundle.py \
+            --native-build-report release-inputs/generated/report.json \
+            --native-gds-report release-inputs/generated/gds-report.json \
+            --submission-dir release-inputs/native-submission \
+            --official-submission-dir release-inputs/official-submission \
+            --gds-render release-inputs/native-render/gds_render.png \
+            --fpga-dir release-inputs/fpga \
+            --official-precheck-reports release-inputs/official-precheck \
+            --sdf-dir release-inputs/post-layout/stock-sdf \
+            --lvs-dir release-inputs/post-layout/stock-lvs \
+            --diagnostics-dir release-inputs/post-layout/expected-tool-diagnostics \
+            --physical-signoff-dir release-inputs/post-layout/physical-signoff \
+            --docs-pdf release-inputs/docs/datasheet.pdf \
+            --board-dir release-inputs/board \
+            --board-bom companion/hardware/bom.json \
+            --board-schema companion/hardware/qualification.schema.json \
+            --workflow-gates release-inputs/workflow-gates.json \
+            --qualification-as-of "$QUALIFICATION_AS_OF" \
+            --expect-commit "$TARGET_SHA" \
+            --expect-source-digest "$EXPECT_SOURCE_DIGEST" \
+            --expect-design-sha256 "$EXPECT_DESIGN_SHA256" \
+            --expect-gds-sha256 "$EXPECT_GDS_SHA256" \
+            --expect-fpga-sha256 "$EXPECT_FPGA_SHA256" \
+            --expect-docs-sha256 "$EXPECT_DOCS_SHA256" \
+            --output-manifest dist/release-manifest.json \
+            --output-archive "dist/ttsky26c-release-$TARGET_SHA.tar.gz" \
+            | tee dist/create-release-summary.json
+          test "$(tar -xOzf "dist/ttsky26c-release-$TARGET_SHA.tar.gz" release-manifest.json | sha256sum | cut -d' ' -f1)" = \
+               "$(sha256sum dist/release-manifest.json | cut -d' ' -f1)"
+          jq -e '
+            .hard_limits.tile_allocation == {
+              "comparison":"exact",
+              "limit":"1x1",
+              "observed":"1x1",
+              "source":"canonical-submission-metadata-and-resolved-die"
+            } and
+            (.hard_limits.placement_density_pct as $density |
+              $density.comparison == "less-than-or-equal" and
+              $density.limit == 90 and
+              ($density.observed | type == "number" and . > 0 and . <= 90)) and
+            (.hard_limits.utilization_pct as $utilization |
+              $utilization.comparison == "strictly-less-than" and
+              $utilization.limit == 90 and
+              ($utilization.observed | type == "number" and . > 0 and . < 90)) and
+            (.hard_limits.fpga_lut4 as $lut4 |
+              $lut4.comparison == "strictly-less-than" and
+              $lut4.limit == 792 and
+              ($lut4.observed | type == "number" and floor == . and . >= 0 and . < 792))' \
+            dist/release-manifest.json
+          cp release-inputs/workflow-gates.json dist/workflow-gates.json
+          sha256sum \
+            "dist/ttsky26c-release-$TARGET_SHA.tar.gz" \
+            dist/release-manifest.json \
+            dist/workflow-gates.json \
+            > dist/SHA256SUMS
+
+      - name: Upload verified release bundle
+        id: release_artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-${{ inputs.commit_sha }}
+          path: |
+            dist/ttsky26c-release-${{ inputs.commit_sha }}.tar.gz
+            dist/release-manifest.json
+            dist/SHA256SUMS
+            dist/workflow-gates.json
+            dist/create-release-summary.json
+          if-no-files-found: error
+          retention-days: 90
+
+  attest:
+    name: attest verified release bundle
+    needs: assemble
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      attestations: write
+      contents: read
+      id-token: write
+    steps:
+      - name: Download exact bundle produced by the assembly job
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          artifact-ids: ${{ needs.assemble.outputs.release_artifact_id }}
+          github-token: ${{ github.token }}
+          path: dist
+          run-id: ${{ github.run_id }}
+
+      - name: Attest release bundle provenance
+        uses: actions/attest@59d89421af93a897026c735860bf21b6eb4f7b26 # v4.1.0
+        with:
+          subject-path: |
+            dist/ttsky26c-release-${{ inputs.commit_sha }}.tar.gz
+            dist/release-manifest.json
+            dist/SHA256SUMS
+            dist/workflow-gates.json

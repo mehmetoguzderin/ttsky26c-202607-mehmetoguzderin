@@ -1,31 +1,15 @@
-<!---
+# VGA, dual gamepad, and QSPI scene demo
 
-This file is used to generate your project datasheet. Please fill in the information below and delete any unused
-sections.
+Run the project at exactly 25,175,000 Hz. `uo_out` drives a Tiny VGA Pmod with 640×480 timing, `ui_in[6:4]` receives one- or two-controller Gamepad Pmod reports, and `uio` connects the Tiny Tapeout flash/dual-PSRAM Pmod. Populate exactly one W25Q128JVSIQ flash and two APS6404L-3SQR-SN standard-grade, non-X PSRAMs.
 
-You can also include images in this folder and reference them in the markdown. Each image must be less than
-512 kb in size, and the combined size of all images must be less than 1 MB.
--->
+At startup the design resets the flash, waits at least 1,602 clocks (about 63.63 us), then reads `TTD1` and a six-bit color twice. It exits either PSRAM from QPI mode, resets both devices, and tries a scene record from PSRAM B then A. Each record has a magic byte, the 20-bit scene, and a CRC-8 with polynomial `0x07`; accepted or fallback state is mirrored back to both devices and verified. Missing or corrupt memories use deterministic defaults and never stall video.
 
-## How it works
+The display has invariant quadrant colors, a configurable object, a wave, and memory/controller status blocks. The asynchronous Gamepad Pmod latch, clock, and data inputs pass through two-stage synchronizers; data is sampled one core clock after a synchronized gamepad-clock edge, and a report boundary waits for any pending final bit. Both SELECT buttons request a warm reinitialization without cycling Pmod power. The design first reads flash status registers 1 and 2 and refuses the reset while `BUSY` or `SUS` is set; an idle flash receives the reset-enable/reset sequence and the same recovery delay as cold startup.
 
-AND, NAND and OR gates are connected to input a and b.
+Reset is synchronously captured and must be held low across a rising clock edge. Reset release passes through a two-stage synchronizer before normal operation resumes. Do not slow or manually step the clock: a paused transaction can exceed the PSRAM chip-select-low limit. Deasserting `ena` immediately blanks VGA and tri-states every QSPI pin; the qualified assembly must hold every CS# high while disconnected. The hard platform contract requires every selection to occur with reset active, followed by a project clock edge before reset release.
 
-16 flip flops are used to divide the clock speed with 2 outputs, one at the 12th flop and one at the 16th.
+Run `python3 tools/generate.py build` in the devcontainer to execute the RTL test, CIRCT direct/shared equivalence and PPA selection, and regenerate `src/generated.v`. The GDS workflow runs hierarchy-independent cold/warm memory startup, mirrored writes, controller mutation, fallback repair, and VGA checks on the post-layout functional gate-level netlist.
 
-## How to test
+Hard implementation limits are the exact Tiny Tapeout `1x1` allocation, a placement-density target no greater than 90%, and measured active instance/core utilization strictly below 90%. FPGA mapping is independently recounted and must use strictly fewer than 792 `SB_LUT4` cells; equality at either exclusive limit is a failure.
 
-Set the inputs and check the outputs match with the expected results:
-
-| input a and b | output AND | output NAND | output OR |
-|---------------|------------|-------------|-----------|
-| 0 0           | 0          | 1           | 0         |
-| 0 1           | 0          | 1           | 1         |
-| 1 0           | 0          | 1           | 1         |
-| 1 1           | 1          | 0           | 1         |
-
-Set the clock to 10kHz and you should see the 5th output flashing quickly and the 4th output flashing slowly.
-
-## External hardware
-
-None
+Simulation and CI do not prove board behavior. An FPGA board-validation claim must bind deployment and post-reset readback of the exact bitstream to the requested clock, identified assembly/BOM, and observed interfaces such as capture-card VGA. ASIC pretapeout signoff instead relies on exact-commit logical proof, extracted physical checks, and the independent official Tiny Tapeout precheck/gate-level flow; it cannot require an ASIC board before fabrication. The complete FPGA+ASIC scope/HIL bundle is the later post-silicon release qualification.
