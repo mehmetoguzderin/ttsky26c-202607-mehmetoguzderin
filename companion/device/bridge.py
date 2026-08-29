@@ -102,7 +102,7 @@ def _enabled():
 
 
 def _timing_sensitive_project():
-    return _enabled() == "tt_um_ttsky26c_vga_qspi"
+    return _enabled() == "tt_um_ttsky26c_oguz"
 
 
 def _control_mode():
@@ -164,8 +164,8 @@ def cp_release():
 
 def cp_enable(name, clock_hz=0):
     clock_hz = int(clock_hz)
-    if name == "tt_um_ttsky26c_vga_qspi" and clock_hz not in (0, 25175000):
-        raise ValueError("tt_um_ttsky26c_vga_qspi requires exactly 25175000 Hz")
+    if name == "tt_um_ttsky26c_oguz" and clock_hz not in (0, 25175000):
+        raise ValueError("tt_um_ttsky26c_oguz requires exactly 25175000 Hz")
     cp_safe()
     try:
         tt.mode = _control_mode()
@@ -215,7 +215,7 @@ def cp_projects(limit=512):
 def cp_clock(hz):
     hz = int(hz)
     if _timing_sensitive_project() and hz not in (0, 25175000):
-        raise ValueError("tt_um_ttsky26c_vga_qspi requires exactly 25175000 Hz")
+        raise ValueError("tt_um_ttsky26c_oguz requires exactly 25175000 Hz")
     if not hz:
         cp_safe()
         return {"clock_hz": 0, "safe": True}
@@ -231,7 +231,7 @@ def cp_tick(count=1):
     if count < 1 or count > 100000:
         raise ValueError("invalid tick count")
     if _timing_sensitive_project():
-        raise ValueError("manual ticks are unsafe for tt_um_ttsky26c_vga_qspi")
+        raise ValueError("manual ticks are unsafe for tt_um_ttsky26c_oguz")
     try:
         for _ in range(count):
             tt.clock_project_once()

@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OUTPUT = ROOT / "build" / "vga-capture-validation"
 DEFAULT_PROJECT = ROOT / "src" / "project.v"
 DEFAULT_GENERATED = ROOT / "src" / "generated.v"
-DEFAULT_BITSTREAM = ROOT / "build" / "generated" / "fpga" / "tt_um_ttsky26c_vga_qspi.bin"
+DEFAULT_BITSTREAM = ROOT / "build" / "generated" / "fpga" / "tt_um_ttsky26c_oguz.bin"
 PREFERRED_DEVICE_WORDS = ("elecom", "usb video", "video capture", "hdmi capture", "uvc", "capture")
 EXCLUDED_DEVICE_WORDS = (
     "facetime",

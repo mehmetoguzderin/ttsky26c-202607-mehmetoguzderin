@@ -18,7 +18,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_BOM = ROOT / "companion" / "hardware" / "bom.json"
 DEFAULT_SCHEMA = ROOT / "companion" / "hardware" / "qualification.schema.json"
-TOP = "tt_um_ttsky26c_vga_qspi"
+TOP = "tt_um_ttsky26c_oguz"
 SCHEMA_REFERENCE = "./qualification.schema.json"
 SCHEMA_ID = "./qualification.schema.json"
 SHA256_RE = re.compile(r"sha256:[0-9a-f]{64}\Z")

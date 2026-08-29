@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "target": "ttsky26c",
-  "top": "tt_um_ttsky26c_vga_qspi",
+  "top": "tt_um_ttsky26c_oguz",
   "clockHz": 25175000,
   "pmods": {"ui": "gamepad-pmod", "uio": "qspi-pmod", "uo": "tiny-vga"},
   "fpga": {"directory": "/bitstreams", "config": "/config.ini"}

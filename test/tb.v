@@ -15,7 +15,7 @@ module tb;
   reg sync_monitor_enable = 0;
   realtime last_hsync_transition = 0, last_vsync_transition = 0;
 
-  tt_um_ttsky26c_vga_qspi dut (
+  tt_um_ttsky26c_oguz dut (
 `ifdef GL_TEST
       .VPWR(VPWR),
       .VGND(VGND),

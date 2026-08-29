@@ -56,7 +56,7 @@ def _test_result() -> dict[str, object]:
 
 def _synthetic_release() -> dict[str, object]:
     return {
-        "top": "tt_um_ttsky26c_vga_qspi",
+        "top": "tt_um_ttsky26c_oguz",
         "clock_hz": 25_175_000,
         "built_at": "2026-08-10T09:00:00Z",
         "source_commit": SOURCE_COMMIT,
@@ -74,7 +74,7 @@ def _synthetic_integration_report(
         "covered_corners": ["low_voltage_hot", "nominal", "high_voltage_cold"],
         "kind": "qspi-full-chip-integration-timing",
         "measurement_boundary": "qspi_pmod_pins",
-        "project": "tt_um_ttsky26c_vga_qspi",
+        "project": "tt_um_ttsky26c_oguz",
         "project_sck_to_boundary_max_ns": 1.0,
         "release": copy.deepcopy(release or _synthetic_release()),
         "schema": 1,
@@ -123,7 +123,7 @@ def _synthetic_evidence(
     return {
         "$schema": "./qualification.schema.json",
         "schema_version": 2,
-        "project": "tt_um_ttsky26c_vga_qspi",
+        "project": "tt_um_ttsky26c_oguz",
         "disposition": "pass",
         "release": _synthetic_release(),
         "qualification": {

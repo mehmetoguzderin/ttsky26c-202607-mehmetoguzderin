@@ -445,7 +445,7 @@ class SyntheticRelease:
 
         generated = _write(
             self.submission / "src" / "generated.v",
-            "module tt_um_ttsky26c_vga_qspi; endmodule\n",
+            "module tt_um_ttsky26c_oguz; endmodule\n",
         )
         _write_json(
             self.submission / "src" / "config.json",

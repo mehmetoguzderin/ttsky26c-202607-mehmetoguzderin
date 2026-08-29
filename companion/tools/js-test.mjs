@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import assert from "node:assert/strict";
 import {webcrypto} from "node:crypto";
+import {readFileSync} from "node:fs";
 import {integer, patchConfig, projectClock, projectName, projectTicks, remotePath} from "../src/lib/config.js";
 import {PinLease, TargetCoordinator} from "../src/lib/lease.js";
+import {browserGamepadRaw, DEFAULT_SCENE, FALLBACK_COLOR, gamepadPacket, PREVIEW_CLOCK_HZ, PREVIEW_HEIGHT, PREVIEW_TOP, PREVIEW_WIDTH, runPreviewChecks, sceneCrc} from "../src/lib/preview.js";
 import {DeviceSession} from "../src/lib/session.js";
 import {SelectorController, WebSerialTransport} from "../src/lib/transport.js";
 
@@ -26,6 +28,50 @@ async function captureRejection(promise, message) {
   catch (error) { return error; }
   assert.fail(message);
 }
+
+assert.equal(PREVIEW_TOP, "tt_um_ttsky26c_oguz");
+assert.equal(PREVIEW_WIDTH, 640);
+assert.equal(PREVIEW_HEIGHT, 480);
+assert.equal(PREVIEW_CLOCK_HZ, 25_175_000);
+assert.equal(DEFAULT_SCENE, 0x32278);
+assert.equal(FALLBACK_COLOR, 0x38);
+assert.equal(sceneCrc(DEFAULT_SCENE), 0x36);
+assert.equal(gamepadPacket(0x123, 0xabc, 24).serial, "101010111100000100100011");
+const browserButtons = Array.from({length: 16}, () => ({pressed: false, value: 0}));
+browserButtons[0] = {pressed: true, value: 1};
+browserButtons[15] = {pressed: true, value: 1};
+assert.equal(browserGamepadRaw({mapping: "standard", buttons: browserButtons}), 0x018);
+const previewChecks = runPreviewChecks();
+assert.equal(previewChecks.length, 58);
+const previewFailures = previewChecks.filter(check => !check.pass);
+assert.equal(previewFailures.length, 0, JSON.stringify(previewFailures, null, 2));
+assert.equal(new Set(previewChecks.map(check => check.name)).size, previewChecks.length);
+
+const previewHtml = readFileSync(new URL("../src/index.html", import.meta.url), "utf8");
+const appSource = readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
+const previewIds = [
+  "preview-canvas", "preview-pixel", "preview-animate", "preview-step-frame", "preview-reset", "preview-run-checks",
+  "preview-flash-mode", "preview-flash-color", "preview-flash-busy", "preview-flash-suspended",
+  "preview-psram-a-mode", "preview-psram-a-scene", "preview-psram-b-mode", "preview-psram-b-scene",
+  "preview-cold-boot", "preview-warm-reinit", "preview-pad0-connected", "preview-pad0-raw",
+  "preview-pad1-connected", "preview-pad1-raw", "preview-report-width", "preview-release-after-send",
+  "preview-send-report", "preview-release-buttons", "preview-expire-presence", "preview-dual-select",
+  "preview-manual-p1", "preview-manual-p2", "preview-manual-bits", "preview-manual-inject",
+  "preview-gamepad-scan", "preview-gamepad-p1", "preview-gamepad-p2", "preview-gamepad-live",
+  "preview-browser-gamepads", "preview-state", "preview-packet", "preview-trace", "preview-tests",
+];
+assert.equal(previewIds.length, 39);
+for (const id of previewIds) assert.equal(previewHtml.split(`id="${id}"`).length - 1, 1, `${id} must appear exactly once`);
+const previewButtonNames = ["B", "Y", "SELECT", "START", "UP", "DOWN", "LEFT", "RIGHT", "A", "X", "L", "R"];
+for (const pad of [0, 1]) {
+  const buttons = [...previewHtml.matchAll(new RegExp(`data-preview-pad="${pad}" data-preview-button="([A-Z]+)"`, "g"))].map(match => match[1]);
+  assert.deepEqual(buttons, previewButtonNames, `preview pad ${pad} must expose every project button once`);
+}
+assert.match(previewHtml, /<nav id="tabs" aria-label="Tools">\s*<button data-panel="preview" class="active">Preview \/ preflight<\/button>\s*<button data-panel="control">Control<\/button>/);
+assert.match(previewHtml, /<section id="panel-preview" class="panel active">[\s\S]*?<section id="panel-control" class="panel">/);
+assert.equal((appSource.match(/import \{mountPreview\} from "\.\/lib\/preview\.js";/g) || []).length, 1);
+assert.equal((appSource.match(/mountPreview\(\{log\}\);/g) || []).length, 1);
+assert.match(appSource, /renderRoute\(\);\s*mountPreview\(\{log\}\);\s*$/);
 
 assert.equal(integer("0xff", "byte", 0, 255), 255);
 assert.throws(() => integer("1.5", "n"), /integer/);

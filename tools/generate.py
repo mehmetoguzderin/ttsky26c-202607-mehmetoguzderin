@@ -1767,18 +1767,15 @@ def audit_expected_harden_diagnostics(
             f"Cell '{top}' has (12) input pin(s) without antenna gate information. "
             "They might not be connected to a gate.",
             rich(
-                f"Cell '{top}' has (12) input",
+                f"Cell '{top}' has (12) input pin(s)",
                 "odb.py:71",
-                "pin(s) without antenna gate information. They",
-                "might not be connected to a gate.",
+                "without antenna gate information. They might not",
+                "be connected to a gate.",
             ),
         )
     )
     boundary = f"CIF file read error: Warning:  Cell {top} boundary was redefined."
-    boundary_rendering = plain(
-        f"CIF file read error: Warning:  Cell {top} boundary was",
-        "redefined.",
-    )
+    boundary_rendering = plain(boundary)
     aggregate_renderings.extend(
         (
             (EXPECTED_MAGIC_RLIMIT_WARNING, magic_rlimit),

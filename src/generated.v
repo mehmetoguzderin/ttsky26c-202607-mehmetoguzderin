@@ -1,5 +1,5 @@
 // Generated; do not edit.
-module tt_um_ttsky26c_vga_qspi (
+module tt_um_ttsky26c_oguz (
     input  wire [7:0] ui_in,
     output wire [7:0] uo_out,
     input  wire [7:0] uio_in,

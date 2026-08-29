@@ -112,9 +112,9 @@ jobs:
                                  cmp -s /out/generated.v src/generated.v || { diff -u src/generated.v /out/generated.v; exit 1; } &&
                                  python3 tools/generate.py check --path /out/generated.v &&
                                  mkdir -p /out/fpga/build &&
-                                 cp build/generated/fpga/tt_um_ttsky26c_vga_qspi.bin /out/fpga/build/ &&
-                                 cp build/generated/fpga/tt_um_ttsky26c_vga_qspi.asc /out/fpga/build/ &&
-                                 cp build/generated/fpga/fpga.json /out/fpga/build/tt_um_ttsky26c_vga_qspi.json &&
+                                 cp build/generated/fpga/tt_um_ttsky26c_oguz.bin /out/fpga/build/ &&
+                                 cp build/generated/fpga/tt_um_ttsky26c_oguz.asc /out/fpga/build/ &&
+                                 cp build/generated/fpga/fpga.json /out/fpga/build/tt_um_ttsky26c_oguz.json &&
                                  cp build/generated/fpga/01-synth.log build/generated/fpga/02-nextpnr.log /out/fpga/build/ &&
                                  cp build/generated/fpga/wrap.v build/generated/fpga/fabricfox-v2.pcf build/generated/fpga/fpga-preflight.ys build/generated/fpga/fpga.ys build/generated/fpga/abc9.script /out/fpga/build/ &&
                                  cp -R docs src /out/fpga/ && cp info.yaml LICENSE /out/fpga/ &&
@@ -136,12 +136,12 @@ jobs:
             bash -o pipefail -c 'python3 tools/generate.py gds --path /out/generated.v --deadline 7200 | tee /out/gds-report.json &&
                                  make -C test GATES=yes \
                                    PDK_ROOT=/workspace/build/gds/pdk/ciel/sky130/versions/8afc8346a57fe1ab7934ba5a6056ea8b43078e71 \
-                                   SRC="/workspace/build/gds/pdk/ciel/sky130/versions/8afc8346a57fe1ab7934ba5a6056ea8b43078e71/sky130A/libs.ref/sky130_fd_sc_hd/verilog/primitives.v /workspace/build/gds/pdk/ciel/sky130/versions/8afc8346a57fe1ab7934ba5a6056ea8b43078e71/sky130A/libs.ref/sky130_fd_sc_hd/verilog/sky130_fd_sc_hd.v /workspace/build/gds/project/tt_submission/tt_um_ttsky26c_vga_qspi.v" \
+                                   SRC="/workspace/build/gds/pdk/ciel/sky130/versions/8afc8346a57fe1ab7934ba5a6056ea8b43078e71/sky130A/libs.ref/sky130_fd_sc_hd/verilog/primitives.v /workspace/build/gds/pdk/ciel/sky130/versions/8afc8346a57fe1ab7934ba5a6056ea8b43078e71/sky130A/libs.ref/sky130_fd_sc_hd/verilog/sky130_fd_sc_hd.v /workspace/build/gds/project/tt_submission/tt_um_ttsky26c_oguz.v" \
                                    2>&1 | tee /out/gate-level.log &&
                                  cp test/results.xml /out/gate-level-results.xml'
 
           jq -e '.schema == 1 and .kind == "build" and .arch == "amd64" and
-            .top == "tt_um_ttsky26c_vga_qspi" and
+            .top == "tt_um_ttsky26c_oguz" and
             (.design_sha256 | type == "string" and test("^[0-9a-f]{64}$")) and
             (.fpga_placed as $fpga |
               $fpga.lut4_limit == 792 and
@@ -151,7 +151,7 @@ jobs:
             (.provenance.source_digest | type == "string" and test("^sha256:[0-9a-f]{64}$"))' \
             "$RUNNER_TEMP/generated/report.json"
 
-          jq -e --arg top "tt_um_ttsky26c_vga_qspi" '.schema == 1 and .kind == "gds" and
+          jq -e --arg top "tt_um_ttsky26c_oguz" '.schema == 1 and .kind == "gds" and
             .arch == "amd64" and .top == $top and
             (.design_sha256 | type == "string" and test("^[0-9a-f]{64}$")) and
             (.provenance.source_digest | type == "string" and test("^sha256:[0-9a-f]{64}$")) and
@@ -227,8 +227,8 @@ jobs:
           test "$(jq -r .design_sha256 "$RUNNER_TEMP/generated/report.json")" = "$design_sha256"
           test "$(jq -r .design_sha256 "$RUNNER_TEMP/generated/gds-report.json")" = "$design_sha256"
           test "$(jq -r .design_sha256 build/gds/project/tt_submission/commit_id.json)" = "$design_sha256"
-          gds_sha256=$(sha256sum build/gds/project/tt_submission/tt_um_ttsky26c_vga_qspi.gds | cut -d' ' -f1)
-          test "$(jq -r '.release_artifacts["tt_submission/tt_um_ttsky26c_vga_qspi.gds"].sha256' "$RUNNER_TEMP/generated/gds-report.json")" = "$gds_sha256"
+          gds_sha256=$(sha256sum build/gds/project/tt_submission/tt_um_ttsky26c_oguz.gds | cut -d' ' -f1)
+          test "$(jq -r '.release_artifacts["tt_submission/tt_um_ttsky26c_oguz.gds"].sha256' "$RUNNER_TEMP/generated/gds-report.json")" = "$gds_sha256"
           test "$(jq -cS .provenance "$RUNNER_TEMP/generated/report.json")" = \
                "$(jq -cS .provenance "$RUNNER_TEMP/generated/gds-report.json")"
 
@@ -335,7 +335,7 @@ jobs:
           pattern: generated-*
           path: generated
       - run: cmp generated/generated-amd64/generated.v generated/generated-arm64/generated.v
-      - run: cmp generated/generated-amd64/fpga/build/tt_um_ttsky26c_vga_qspi.bin generated/generated-arm64/fpga/build/tt_um_ttsky26c_vga_qspi.bin
+      - run: cmp generated/generated-amd64/fpga/build/tt_um_ttsky26c_oguz.bin generated/generated-arm64/fpga/build/tt_um_ttsky26c_oguz.bin
       - run: test "$(jq -r .arch generated/generated-amd64/report.json)" = amd64
       - run: test "$(jq -r .arch generated/generated-arm64/report.json)" = arm64
       - run: test "$(jq -cS .provenance generated/generated-amd64/report.json)" = "$(jq -cS .provenance generated/generated-arm64/report.json)"

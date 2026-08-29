@@ -27,9 +27,9 @@ jobs:
 
       - name: Validate the native FPGA contract
         run: |
-          test -s relay/fpga/build/tt_um_ttsky26c_vga_qspi.bin
-          test -s relay/fpga/build/tt_um_ttsky26c_vga_qspi.asc
-          test -s relay/fpga/build/tt_um_ttsky26c_vga_qspi.json
+          test -s relay/fpga/build/tt_um_ttsky26c_oguz.bin
+          test -s relay/fpga/build/tt_um_ttsky26c_oguz.asc
+          test -s relay/fpga/build/tt_um_ttsky26c_oguz.json
           test -s relay/fpga/build/01-synth.log
           test -s relay/fpga/build/02-nextpnr.log
           test -s relay/fpga/build/wrap.v
@@ -50,7 +50,7 @@ jobs:
           import re
           from pathlib import Path
 
-          binary = Path("relay/fpga/build/tt_um_ttsky26c_vga_qspi.bin").read_bytes()
+          binary = Path("relay/fpga/build/tt_um_ttsky26c_oguz.bin").read_bytes()
           report = json.loads(
               Path("relay/fpga/build/strict-report.json").read_text(encoding="utf-8")
           )
@@ -70,7 +70,7 @@ jobs:
                   len(provenance["source_digest"]) != 71):
               raise SystemExit(f"FPGA source provenance differs: {provenance}")
           placed = report["fpga_placed"]
-          if report.get("schema") != 1 or report.get("kind") != "build" or report.get("top") != "tt_um_ttsky26c_vga_qspi":
+          if report.get("schema") != 1 or report.get("kind") != "build" or report.get("top") != "tt_um_ttsky26c_oguz":
               raise SystemExit("FPGA build report identity is invalid")
           selected_metrics = report.get("selected_metrics")
           selected_utilization = (
@@ -131,8 +131,8 @@ jobs:
               "preflight_sha256": "fpga-preflight.ys",
               "synthesis_script_sha256": "fpga.ys",
               "abc9_sha256": "abc9.script",
-              "netlist_sha256": "tt_um_ttsky26c_vga_qspi.json",
-              "asc_sha256": "tt_um_ttsky26c_vga_qspi.asc",
+              "netlist_sha256": "tt_um_ttsky26c_oguz.json",
+              "asc_sha256": "tt_um_ttsky26c_oguz.asc",
               "synth_log_sha256": "01-synth.log",
               "nextpnr_log_sha256": "02-nextpnr.log",
           }
@@ -152,7 +152,7 @@ jobs:
           try:
               mapped = json.loads(
                   Path(
-                      "relay/fpga/build/tt_um_ttsky26c_vga_qspi.json"
+                      "relay/fpga/build/tt_um_ttsky26c_oguz.json"
                   ).read_text(encoding="utf-8"),
                   object_pairs_hook=unique_object,
                   parse_constant=reject_constant,

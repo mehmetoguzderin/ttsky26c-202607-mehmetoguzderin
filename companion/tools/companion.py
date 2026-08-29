@@ -28,7 +28,7 @@ DEFAULT_OUTPUT = COMPANION / "dist"
 COPY_TREES = ((COMPANION / "src", Path(".")), (COMPANION / "device", Path("payloads")),
               (COMPANION / "hardware", Path("hardware")), (COMPANION / "legal", Path("legal")))
 COPY_FILES = ((COMPANION / "README.md", Path("README.md")),)
-REQUIRED = ("index.html", "app.css", "app.js", "project.json", "lib/session.js",
+REQUIRED = ("index.html", "app.css", "app.js", "project.json", "lib/preview.js", "lib/session.js",
             "payloads/bridge.py", "payloads/qspi.py", "payloads/gamepad_reader.py",
             "payloads/gamepad_program.py", "hardware/selector/main.py", "legal/THIRD_PARTY.md")
 REMOTE_URL = re.compile(r"(?i)(?:(?:https?|wss?|ftp):)?//[a-z0-9]")
@@ -485,7 +485,7 @@ def test_bridge_safety() -> None:
         raise RuntimeError(f"cp_reset did not complete SAFE rollback: {board.events}")
 
     board = Board({})
-    board.enabled = type("Enabled", (), {"name": "tt_um_ttsky26c_vga_qspi"})()
+    board.enabled = type("Enabled", (), {"name": "tt_um_ttsky26c_oguz"})()
     namespace["tt"] = board
     try:
         namespace["cp_clock"](12000000)

@@ -39,7 +39,8 @@
   </section>
 
   <nav id="tabs" aria-label="Tools">
-    <button data-panel="control" class="active">Control</button>
+    <button data-panel="preview" class="active">Preview / preflight</button>
+    <button data-panel="control">Control</button>
     <button data-panel="fpga">FPGA</button>
     <button data-panel="storage">Storage</button>
     <button data-panel="gamepad">Gamepad</button>
@@ -48,11 +49,108 @@
     <button data-panel="terminal">Terminal</button>
   </nav>
 
-  <section id="panel-control" class="panel active">
+  <section id="panel-preview" class="panel active">
+    <div class="panel-head"><div><h1>Preview / preflight</h1><p>Exercise the intended VGA scene, memory recovery, controller packets, timeout, and warm-reinitialization behavior before deployment.</p></div></div>
+    <p class="warning preview-boundary">Behavioral reference model only. It does not execute Verilog and is not synthesis, timing, bitstream, electrical, board, or silicon evidence.</p>
+    <div class="preview-stage">
+      <div class="preview-canvas-wrap">
+        <canvas id="preview-canvas" width="640" height="480">640 by 480 project preview</canvas>
+        <p id="preview-pixel" class="small" aria-live="polite">Move the pointer over the preview to inspect a pixel.</p>
+        <div class="actions">
+          <label class="check"><input id="preview-animate" type="checkbox" checked> Animate</label>
+          <button id="preview-step-frame" type="button">Step frame</button>
+          <button id="preview-reset" type="button" class="secondary">Reset preview</button>
+          <button id="preview-run-checks" type="button" class="secondary">Run 58 checks</button>
+        </div>
+      </div>
+      <fieldset><legend>Boot & fault model</legend>
+        <div class="preview-fields two">
+          <label>Flash mode<select id="preview-flash-mode">
+            <option value="valid" selected>valid</option><option value="absent">absent</option><option value="stuck-low">stuck-low</option><option value="corrupt">corrupt</option><option value="inconsistent">inconsistent</option>
+          </select></label>
+          <label>Flash color (0..63)<input id="preview-flash-color" value="0x2a" inputmode="text"></label>
+        </div>
+        <div class="actions">
+          <label class="check"><input id="preview-flash-busy" type="checkbox"> SR1 BUSY</label>
+          <label class="check"><input id="preview-flash-suspended" type="checkbox"> SR2 SUS</label>
+        </div>
+        <div class="preview-fields two">
+          <label>PSRAM A mode<select id="preview-psram-a-mode">
+            <option value="valid" selected>valid</option><option value="empty">empty</option><option value="corrupt">corrupt</option><option value="absent">absent</option><option value="stuck-low">stuck-low</option><option value="readonly-valid">readonly-valid</option>
+          </select></label>
+          <label>PSRAM A scene (20-bit)<input id="preview-psram-a-scene" value="0x32278" inputmode="text"></label>
+          <label>PSRAM B mode<select id="preview-psram-b-mode">
+            <option value="valid" selected>valid</option><option value="empty">empty</option><option value="corrupt">corrupt</option><option value="absent">absent</option><option value="stuck-low">stuck-low</option><option value="readonly-valid">readonly-valid</option>
+          </select></label>
+          <label>PSRAM B scene (20-bit)<input id="preview-psram-b-scene" value="0x32278" inputmode="text"></label>
+        </div>
+        <div class="actions"><button id="preview-cold-boot" type="button">Cold boot</button><button id="preview-warm-reinit" type="button" class="secondary">Warm reinitialize</button></div>
+      </fieldset>
+    </div>
+
+    <div class="preview-controller-grid">
+      <fieldset><legend>Virtual controller P1</legend>
+        <p class="small">Controls object position, size, pattern, outline, and color.</p>
+        <div class="preview-pad-head"><label class="check"><input id="preview-pad0-connected" type="checkbox" checked> Connected</label><span>Raw <output id="preview-pad0-raw">0x000</output></span></div>
+        <div class="preview-pad-buttons" aria-label="Virtual controller P1 buttons">
+          <button type="button" data-preview-pad="0" data-preview-button="B" aria-pressed="false">B</button><button type="button" data-preview-pad="0" data-preview-button="Y" aria-pressed="false">Y</button><button type="button" data-preview-pad="0" data-preview-button="SELECT" aria-pressed="false">SELECT</button><button type="button" data-preview-pad="0" data-preview-button="START" aria-pressed="false">START</button>
+          <button type="button" data-preview-pad="0" data-preview-button="UP" aria-pressed="false">UP</button><button type="button" data-preview-pad="0" data-preview-button="DOWN" aria-pressed="false">DOWN</button><button type="button" data-preview-pad="0" data-preview-button="LEFT" aria-pressed="false">LEFT</button><button type="button" data-preview-pad="0" data-preview-button="RIGHT" aria-pressed="false">RIGHT</button>
+          <button type="button" data-preview-pad="0" data-preview-button="A" aria-pressed="false">A</button><button type="button" data-preview-pad="0" data-preview-button="X" aria-pressed="false">X</button><button type="button" data-preview-pad="0" data-preview-button="L" aria-pressed="false">L</button><button type="button" data-preview-pad="0" data-preview-button="R" aria-pressed="false">R</button>
+        </div>
+      </fieldset>
+      <fieldset><legend>Virtual controller P2</legend>
+        <p class="small">Controls wave speed, direction, orientation, thickness, color, and phase.</p>
+        <div class="preview-pad-head"><label class="check"><input id="preview-pad1-connected" type="checkbox" checked> Connected</label><span>Raw <output id="preview-pad1-raw">0x000</output></span></div>
+        <div class="preview-pad-buttons" aria-label="Virtual controller P2 buttons">
+          <button type="button" data-preview-pad="1" data-preview-button="B" aria-pressed="false">B</button><button type="button" data-preview-pad="1" data-preview-button="Y" aria-pressed="false">Y</button><button type="button" data-preview-pad="1" data-preview-button="SELECT" aria-pressed="false">SELECT</button><button type="button" data-preview-pad="1" data-preview-button="START" aria-pressed="false">START</button>
+          <button type="button" data-preview-pad="1" data-preview-button="UP" aria-pressed="false">UP</button><button type="button" data-preview-pad="1" data-preview-button="DOWN" aria-pressed="false">DOWN</button><button type="button" data-preview-pad="1" data-preview-button="LEFT" aria-pressed="false">LEFT</button><button type="button" data-preview-pad="1" data-preview-button="RIGHT" aria-pressed="false">RIGHT</button>
+          <button type="button" data-preview-pad="1" data-preview-button="A" aria-pressed="false">A</button><button type="button" data-preview-pad="1" data-preview-button="X" aria-pressed="false">X</button><button type="button" data-preview-pad="1" data-preview-button="L" aria-pressed="false">L</button><button type="button" data-preview-pad="1" data-preview-button="R" aria-pressed="false">R</button>
+        </div>
+      </fieldset>
+    </div>
+
+    <div class="grid two">
+      <fieldset><legend>Virtual transport</legend>
+        <div class="preview-fields two">
+          <label>Report width<select id="preview-report-width"><option value="24" selected>24 bits (P2 then P1)</option><option value="12">12 bits (P1 only)</option><option value="13">13 bits (malformed)</option></select></label>
+          <label class="check"><input id="preview-release-after-send" type="checkbox" checked> Release buttons after send</label>
+        </div>
+        <div class="actions"><button id="preview-send-report" type="button">Send report</button><button id="preview-release-buttons" type="button" class="secondary">Release all buttons</button><button id="preview-expire-presence" type="button" class="secondary">Advance 128 frames</button><button id="preview-dual-select" type="button" class="secondary">Send dual SELECT</button></div>
+      </fieldset>
+      <fieldset><legend>Manual packet injection</legend>
+        <div class="preview-fields three">
+          <label>P1 raw (12-bit)<input id="preview-manual-p1" value="0x000" inputmode="text"></label>
+          <label>P2 raw (12-bit)<input id="preview-manual-p2" value="0x000" inputmode="text"></label>
+          <label>Packet bits (0..31)<input id="preview-manual-bits" value="24" inputmode="text"></label>
+        </div>
+        <button id="preview-manual-inject" type="button">Inject packet</button>
+        <p class="small">Decimal and <code>0x</code> hexadecimal words are accepted. Lengths other than 12 or 24 are recorded as malformed.</p>
+      </fieldset>
+    </div>
+
+    <fieldset class="preview-browser"><legend>Physical browser gamepads</legend>
+      <div class="preview-fields three">
+        <label>Logical P1 assignment<select id="preview-gamepad-p1"><option value="">none</option></select></label>
+        <label>Logical P2 assignment<select id="preview-gamepad-p2"><option value="">none</option></select></label>
+        <label class="check"><input id="preview-gamepad-live" type="checkbox"> Live physical gamepad stream</label>
+      </div>
+      <button id="preview-gamepad-scan" type="button" class="secondary">Scan browser gamepads</button>
+      <pre id="preview-browser-gamepads" aria-live="polite">Gamepads not scanned.</pre>
+    </fieldset>
+
+    <div class="preview-diagnostics">
+      <section><h2>Decoded state</h2><pre id="preview-state" aria-live="polite">Preview starting.</pre></section>
+      <section><h2>Last packet</h2><pre id="preview-packet" aria-live="polite">No report sent.</pre></section>
+      <section><h2>Recent trace</h2><pre id="preview-trace" aria-live="polite">No boot trace yet.</pre></section>
+      <section><h2>Claim checks</h2><pre id="preview-tests" aria-live="polite">Checks not run.</pre></section>
+    </div>
+  </section>
+
+  <section id="panel-control" class="panel">
     <div class="panel-head"><div><h1>Project control</h1><p>Commander-style project, clock, reset, and byte-wide I/O control.</p></div><button id="control-safe" class="danger">Safe selected target</button></div>
     <div class="grid three">
       <fieldset><legend>Project</legend>
-        <label>Project name<input id="project-name" value="tt_um_ttsky26c_vga_qspi"></label>
+        <label>Project name<input id="project-name" value="tt_um_ttsky26c_oguz"></label>
         <label>Clock Hz<input id="project-clock" type="number" min="0" max="500000000" value="25175000"></label>
         <div class="actions"><button id="project-enable">Enable</button><button id="project-list" class="secondary">List</button></div>
       </fieldset>
@@ -75,7 +173,7 @@
     <div class="grid two">
       <fieldset><legend>Install</legend>
         <label>Bitstream<input id="bitstream-file" type="file" accept=".bin,application/octet-stream"></label>
-        <label>Project name<input id="bitstream-name" value="tt_um_ttsky26c_vga_qspi"></label>
+        <label>Project name<input id="bitstream-name" value="tt_um_ttsky26c_oguz"></label>
         <label>Startup clock Hz<input id="bitstream-clock" type="number" min="0" max="500000000" value="25175000"></label>
         <button id="bitstream-upload">Upload, configure, reset</button>
       </fieldset>

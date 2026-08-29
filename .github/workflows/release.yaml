@@ -440,7 +440,7 @@ jobs:
           if Path(release_bundler.__file__).resolve() != tools_dir / "create_release_bundle.py":
               raise SystemExit("release packager import did not resolve to the checked-out tooling")
 
-          top = "tt_um_ttsky26c_vga_qspi"
+          top = "tt_um_ttsky26c_oguz"
           root = Path("release-inputs")
           for path in root.rglob("*"):
               if path.is_symlink():

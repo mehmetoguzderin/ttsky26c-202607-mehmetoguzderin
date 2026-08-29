@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {integer, projectClock, projectName, projectTicks, remotePath, saveBlob} from "./lib/config.js";
 import {PinLease, TargetCoordinator} from "./lib/lease.js";
+import {mountPreview} from "./lib/preview.js";
 import {DeviceSession} from "./lib/session.js";
 import {SelectorController} from "./lib/transport.js";
 
@@ -520,3 +521,4 @@ $("terminal-input").addEventListener("keydown", event => { if (event.key === "En
 $("log-clear").addEventListener("click", () => { activity.textContent = "Ready."; });
 
 renderRoute();
+mountPreview({log});

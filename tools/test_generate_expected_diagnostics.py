@@ -13,7 +13,7 @@ from tools import generate
 
 
 class StockDiagnosticsTests(unittest.TestCase):
-    top = "tt_um_stock_diagnostics"
+    top = "tt_um_ttsky26c_oguz"
 
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory()
@@ -79,18 +79,17 @@ class StockDiagnosticsTests(unittest.TestCase):
         lines.extend(magic_cycle)
         lines.extend(
             self._rich(
-                f"Cell '{self.top}' has (12) input",
+                f"Cell '{self.top}' has (12) input pin(s)",
                 "odb.py:71",
-                "pin(s) without antenna gate information. They",
-                "might not be connected to a gate.",
+                "without antenna gate information. They might not",
+                "be connected to a gate.",
             )
         )
         boundary = [
             "WARNING: RLIMIT_NOFILE is above 1024 and Tcl_Version<9 this may cause runtime",
             "issues [rlim_cur=1048576]",
             generate.EXPECTED_MAGIC_CALMA_WARNING,
-            f"CIF file read error: Warning:  Cell {self.top} boundary was",
-            "redefined.",
+            f"CIF file read error: Warning:  Cell {self.top} boundary was redefined.",
         ]
         lines.extend(boundary)
         lines.extend(boundary)

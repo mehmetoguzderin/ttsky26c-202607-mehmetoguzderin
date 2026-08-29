@@ -36,7 +36,7 @@ else:  # Direct execution as tools/create_release_bundle.py.
     import verify_board_qualification  # type: ignore[no-redef]
 
 
-TOP = "tt_um_ttsky26c_vga_qspi"
+TOP = "tt_um_ttsky26c_oguz"
 TT_TILE_ALLOCATION = "1x1"
 TT_DIE_BBOX_DBU = (0, 0, 161000, 111520)
 TT_CORE_AREA_UM2 = Decimal("16493.3")
@@ -2540,17 +2540,14 @@ def _stock_harden_aggregate_renderings() -> tuple[
         f"Cell '{TOP}' has (12) input pin(s) without antenna gate information. "
         "They might not be connected to a gate.",
         rich(
-            f"Cell '{TOP}' has (12) input",
+            f"Cell '{TOP}' has (12) input pin(s)",
             "odb.py:71",
-            "pin(s) without antenna gate information. They",
-            "might not be connected to a gate.",
+            "without antenna gate information. They might not",
+            "be connected to a gate.",
         ),
     )
     boundary = f"CIF file read error: Warning:  Cell {TOP} boundary was redefined."
-    boundary_rendering = plain(
-        f"CIF file read error: Warning:  Cell {TOP} boundary was",
-        "redefined.",
-    )
+    boundary_rendering = plain(boundary)
     for description, rendering in (
         (EXPECTED_RLIMIT_WARNING, magic_rlimit),
         (EXPECTED_MAGIC_CALMA_WARNING, calma),

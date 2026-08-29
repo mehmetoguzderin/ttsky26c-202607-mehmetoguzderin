@@ -1,4 +1,4 @@
-current_design tt_um_ttsky26c_vga_qspi
+current_design tt_um_ttsky26c_oguz
 create_clock -name clk -period 39.7219 [get_ports {clk}]
 set_clock_transition 0.1500 [get_clocks {clk}]
 set_clock_uncertainty 0.2500 [get_clocks {clk}]

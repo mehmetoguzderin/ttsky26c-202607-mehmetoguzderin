@@ -16,16 +16,20 @@ From the repository root:
 
 Open exactly the loopback origin printed by the server in Chromium. `test` and `build` are deterministic offline software checks and do not connect to or validate a board. `serve` builds the same application and provides the secure localhost context required by Web Serial.
 
+## Preview / preflight
+
+The first tab is a fully local behavioral preview that needs no board, Web Serial permission, bitstream, package manager, or network connection. It models the intended 640×480 scene, flash and dual-PSRAM outcomes, two virtual controllers, explicit independent browser-gamepad assignments, packet injection, presence timeout, and warm reinitialization, and its Run checks action reports the deterministic claim checks. Behavioral reference model only. It does not execute Verilog and is not synthesis, timing, bitstream, electrical, board, or silicon evidence. VGA Playground remains an optional independent RTL-oriented cross-check; it is not integrated or linked here.
+
 ## Deploy and validate an FPGA bitstream
 
-Use `build/generated/fpga/tt_um_ttsky26c_vga_qspi.bin` from the exact candidate, or download the exact `fpga_bitstream` Actions artifact. Record its SHA-256 before touching hardware, then follow the procedure for the actual topology.
+Use `build/generated/fpga/tt_um_ttsky26c_oguz.bin` from the exact candidate, or download the exact `fpga_bitstream` Actions artifact. Record its SHA-256 before touching hardware, then follow the procedure for the actual topology.
 
 **Selector-equipped assembly:**
 
 1. Physically place the selector in SAFE and connect the FPGA board. For autonomous routing, connect the serial selector controller, activate **Selector serial**, choose that exact controller, and require **Selector serial connected; reported NONE** plus **SAFE / disconnected**; `NONE` is the selector protocol's UI representation of physical SAFE. Without it, remain in manual-selector mode and confirm every physical switch position yourself. Then click **Connect** under **FPGA board**. Connecting is stateful: it enters raw REPL, installs the in-memory bridge, probes firmware, and leaves control under the companion.
-2. Select **FPGA**. Selection coordinates SAFE and routing but deliberately leaves the project reset/stopped. In **Backup**, save `/config.ini` and `/bitstreams/tt_um_ttsky26c_vga_qspi.bin` for recovery.
-3. In **FPGA bitstreams**, select the `.bin`, keep project name `tt_um_ttsky26c_vga_qspi`, set `25175000`, and click **Upload, configure, reset**. The operation de-routes if necessary, runs SAFE, streams and board-hashes a staged file, replaces the installed bitstream, updates `/config.ini`, and resets the board. Wait for the expected USB disconnect.
-4. Reconnect, select **FPGA**, and click **Project Enable**. Require the accepted configuration result `project: tt_um_ttsky26c_vga_qspi` and `clock_hz: 25175000`.
+2. Select **FPGA**. Selection coordinates SAFE and routing but deliberately leaves the project reset/stopped. In **Backup**, save `/config.ini` and `/bitstreams/tt_um_ttsky26c_oguz.bin` for recovery.
+3. In **FPGA bitstreams**, select the `.bin`, keep project name `tt_um_ttsky26c_oguz`, set `25175000`, and click **Upload, configure, reset**. The operation de-routes if necessary, runs SAFE, streams and board-hashes a staged file, replaces the installed bitstream, updates `/config.ini`, and resets the board. Wait for the expected USB disconnect.
+4. Reconnect, select **FPGA**, and click **Project Enable**. Require the accepted configuration result `project: tt_um_ttsky26c_oguz` and `clock_hz: 25175000`.
 
 **Direct FPGA-only assembly:**
 
@@ -37,14 +41,14 @@ After either deployment path, download `/config.ini` and the installed bitstream
 
 ```sh
 set -euo pipefail
-candidate=build/generated/fpga/tt_um_ttsky26c_vga_qspi.bin
+candidate=build/generated/fpga/tt_um_ttsky26c_oguz.bin
 backup=/path/to/tt-fpga-backup.json
 readback="$(mktemp /tmp/tt-fpga-readback.XXXXXX)"
 trap 'rm -f "$readback"' EXIT
 
 jq -e '.schema == 1 and (.files | type == "array")' "$backup" >/dev/null
-test "$(jq '[.files[] | select(.path == "/bitstreams/tt_um_ttsky26c_vga_qspi.bin")] | length' "$backup")" -eq 1
-jq -er '.files[] | select(.path == "/bitstreams/tt_um_ttsky26c_vga_qspi.bin") | .data' "$backup" |
+test "$(jq '[.files[] | select(.path == "/bitstreams/tt_um_ttsky26c_oguz.bin")] | length' "$backup")" -eq 1
+jq -er '.files[] | select(.path == "/bitstreams/tt_um_ttsky26c_oguz.bin") | .data' "$backup" |
   openssl base64 -d -A >"$readback"
 cmp "$candidate" "$readback"
 shasum -a 256 "$candidate" "$readback"
